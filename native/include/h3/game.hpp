@@ -86,9 +86,11 @@ struct GameEvent {GameEventType type;int unit=-1,detail=0;Point pos{};int stackI
 std::optional<TradeRate> marketRate(int sold,int bought,int marketplaces);
 struct ScenarioSetupInfo {
  int player=0;
- std::array<bool,8> humanSlots{},activeSlots{};
+ // Seat flags use the map's original color indices. The local seat is allied.
+ std::array<bool,8> humanSlots{},activeSlots{},alliedSlots{};
  std::array<bool,FactionCount> allowedFactions{};
  bool hasVariableTown=false;
+ std::optional<int> authoredDifficulty;
 };
 class Game {
 public:

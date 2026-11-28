@@ -49,13 +49,17 @@ def build():
             scenario=ROOT/'assets/demo/scenarios'/(relative.parent.name+'-'+str(i+1)+'.json')
             scenario_data=json.loads(scenario.read_text()) if scenario.is_file() else None
             if scenario_data and scenario_data['sourceSha256']!=item['sha256']:raise ValueError('Scenario source checksum mismatch')
-            entries.append({'id':relative.parent.name+'-'+str(i+1),'title':group['title'],
+            entry = {'id':relative.parent.name+'-'+str(i+1),'title':group['title'],
                 'variant':Path(item['originalArchiveMember']).name,'playable':scenario_data is not None,
                 'mode':'original-exploration','scenarioFile':str(scenario.relative_to(ROOT)),
                 'width':data['size'],'height':data['size'],'levels':data['levels'],
                 'author':group['author'],'description':group['notes'],'file':str(relative),
                 'sha256':item['sha256'],'source':group['source'],'previews':previews,
-                'reason':'可探索、拾取、占矿与战斗；部分剧情、物件及英雄能力尚未完整支持。'})
+                'reason':'可探索、拾取、占矿与战斗；部分剧情、物件及英雄能力尚未完整支持。'}
+            authored_difficulty = data['difficulty']
+            if 0 <= authored_difficulty <= 4:
+                entry['authoredDifficulty'] = authored_difficulty
+            entries.append(entry)
     result = {'schema':1,'collectedOn':catalog['collectedOn'],'entries':entries,
               'previewScope':'Terrain overview; original object records and initial state are available in original-exploration mode.'}
     target = ROOT/'assets/demo/map-library.json'

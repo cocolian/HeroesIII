@@ -12,6 +12,23 @@ using Json=nlohmann::json;
 constexpr const char*Players[]={"red","blue","tan","green","orange","purple","teal","pink"};
 constexpr int ResourcesByOriginal[]={Wood,Mercury,Ore,Sulfur,Crystal,Gems,Gold};
 constexpr int SkillsByOriginal[]={Pathfinding,Archery,Logistics,Scouting,Diplomacy,Navigation,Leadership,Wisdom,Mysticism,LuckSkill,Ballistics,EagleEye,Necromancy,Estates,FireMagic,AirMagic,WaterMagic,EarthMagic,Scholar,Tactics,Artillery,Learning,Offense,Armorer,Intelligence,Sorcery,Resistance,FirstAid};
+std::optional<int> boundedInteger(const Json& object,const char* key,int minimum,int maximum){
+ if(!object.is_object())return {};
+ const auto at=object.find(key);
+ if(at==object.end()||!at->is_number_integer())return {};
+ const double value=at->get<double>();
+ if(value<minimum||value>maximum)return {};
+ return static_cast<int>(value);
+}
+std::optional<int> originalTeam(const Json& additional,int player){
+ if(!additional.is_object())return {};
+ const auto teams=additional.find("teams");
+ if(teams==additional.end()||!teams->is_object())return {};
+ const auto count=boundedInteger(*teams,"num_teams",1,8);
+ const auto players=teams->find("team_for_player");
+ if(!count||players==teams->end())return {};
+ return boundedInteger(*players,Players[player],0,*count-1);
+}
 int unitId(int original){for(int i=0;i<UnitCount;++i)if(Units[i].originalId==original)return i;return -1;}
 Army army(const Json&j){Army result{};int slot=0;for(const auto&s:j){if(slot==ArmySlots)break;int u=unitId(s.value("type",-1)),count=s.value("quantity",0);if(u>=0&&count>0)result[slot]={u,std::min(MaxArmyStack,count)};++slot;}return result;}
 int factionOf(int hero){return hero>=0&&hero<144?hero/16:0;}
@@ -52,6 +69,8 @@ bool Game::importScenario(const std::filesystem::path&path,std::string&error,int
  std::array<int,8>alignments{};const char*factionKeys[]={"castle","rampart","tower","inferno","necropolis","dungeon","stronghold","fortress","conflux"};
  ScenarioSetupInfo setupInfo;
  setupInfo.player=player;
+ const auto playerTeam=setup?originalTeam(data["additionalInfo"],player):std::nullopt;
+ if(setup)setupInfo.authoredDifficulty=boundedInteger(data,"authoredDifficulty",0,4);
  for(int owner=0;owner<8;++owner){
   const auto&settings=data["players"][Players[owner]];
   std::vector<int> allowed;
@@ -61,6 +80,8 @@ bool Game::importScenario(const std::filesystem::path&path,std::string&error,int
   if(setup){
    setupInfo.humanSlots[owner]=settings.value("can_be_human",0)!=0;
    setupInfo.activeSlots[owner]=setupInfo.humanSlots[owner]||settings.value("can_be_computer",0)!=0;
+   setupInfo.alliedSlots[owner]=setupInfo.activeSlots[owner]&&
+        (owner==player||(playerTeam&&originalTeam(data["additionalInfo"],owner)==playerTeam));
    if(owner==player)for(int f:allowed)setupInfo.allowedFactions[f]=true;
   }
  }

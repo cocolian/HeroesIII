@@ -12,7 +12,9 @@ int main(){try{
  auto root=std::filesystem::path(H3_TEST_SOURCE_ROOT);nlohmann::json library;std::ifstream(root/"assets/demo/map-library.json")>>library;
  int maps=0;std::string error;
  for(const auto&entry:library["entries"]){if(!entry.contains("scenarioFile"))continue;Game game;
-  check(game.importScenario(root/entry["scenarioFile"].get<std::string>(),error),entry["id"].get<std::string>()+": "+error);
+  const auto path=root/entry["scenarioFile"].get<std::string>();
+  ScenarioSetupInfo setup;
+  check(game.importScenario(path,error,0,-1,-1,&setup),entry["id"].get<std::string>()+": "+error);
   check(game.validate()&&game.imported()&&game.mapWidth==entry["width"]&&game.mapHeight==entry["height"]&&game.mapLevels==entry["levels"],"Original map bounds were replaced");
   check(game.scenarioId==entry["id"].get<std::string>()&&game.scenarioRules["sourceSha256"]==entry["sha256"]&&game.decorations.size()>(entry["width"].get<int>()==36?300:1000)&&!game.objects.empty(),"Original scenario identity or objects missing");
   check(heroAppearance(game.hero)!=nullptr,"Default hero lacks a Fengshen portrait: "+game.scenarioId);
@@ -22,11 +24,20 @@ int main(){try{
   if(game.scenarioId=="wayfarer-1"){check(game.artifactLandMovement()==600,"Original equipped Boots of Speed lost their movement bonus");}
   if(game.scenarioId=="jedi-story-1"){CombatStack own;own.unit=Crusader;own.team=0;check(game.spellImmune(own,DeathRipple),"Starting Pendant of Life failed to protect the original army");own.team=1;check(!game.spellImmune(own,DeathRipple),"Hero pendant incorrectly protected enemy troops");}
   if(game.scenarioId=="wayfarer-1"){
+   check(setup.player==0&&setup.alliedSlots==std::array<bool,8>{true}&&entry["authoredDifficulty"]==4,
+         "Wayfarer's unteamed map flags or authored difficulty were misread");
    check(game.hero.name=="约克"&&game.hero.pos==Point{3,39}&&game.hero.xp==655&&armyCount(game.hero.army)==1&&!game.hasTown(),"Wayfarer original start was replaced by demo state");
    check(heroDisplayName(game.hero)=="闻仲"&&heroAppearance(game.hero)->artwork==3,"Wayfarer's fixed Yog opening did not acquire the Wen Zhong portrait");
    Hero orrin;
    heroDefaults(orrin,game.hero.originalId);
    check(heroDisplayName(orrin)=="武吉","A scenario alias reskinned every hero using the same template");
+  }
+  if(game.scenarioId=="ira-the-mage-1"){
+   check(setup.player==1&&game.scenarioRules["originalPlayer"]==1&&
+         setup.alliedSlots==std::array<bool,8>{false,true,true}&&entry["authoredDifficulty"]==3,
+         "Allies were not resolved using the original human flag and authored team table");
+   Game direct;
+   check(direct.importScenario(path,error)&&direct.toJson()==game.toJson(),"Opening metadata changed gameplay state");
   }
   bool moved=false;for(int dy=-1;dy<=1&&!moved;++dy)for(int dx=-1;dx<=1&&!moved;++dx){Point target{game.hero.pos.x+dx,game.hero.pos.y+dy};if(game.canStep(game.hero.pos,target)&&!game.guardingMonster(target)&&(!game.objectAt(target)||(game.objectAt(target)->type!=ObjectType::Monster&&game.objectAt(target)->type!=ObjectType::EnemyHero&&game.objectAt(target)->type!=ObjectType::Gate&&game.objectAt(target)->type!=ObjectType::Portal&&!armyCount(game.objectAt(target)->army)))){auto route=game.path(target);if(!route.empty()){auto previous=game.hero.pos;auto reply=game.move(target);check(game.hero.pos==target&&game.hero.pos!=previous,"Original-map step failed: "+game.scenarioId+" "+reply+" result="+std::to_string(game.result));moved=true;}}}
   check(moved,"Imported hero has no working initial exploration step");
@@ -42,6 +53,25 @@ int main(){try{
   std::cout<<game.scenarioId<<": "<<game.mapWidth<<" x "<<game.mapHeight<<", layers "<<game.mapLevels<<", objects "<<game.objects.size()<<", legalStep "<<moved<<'\n';++maps;
  }
  check(maps==15,"Not all downloaded scenarios were checked");
+ {
+  using Json=nlohmann::json;
+  Json data;std::ifstream(root/"assets/demo/scenarios/dead-and-buried-1.json")>>data;
+  const auto file=std::filesystem::temp_directory_path()/"heroesiii-import-opening-metadata.json";
+  data["additionalInfo"]["teams"]={{"num_teams",2},{"team_for_player",{{"red",-1},{"blue",-1}}}};
+  const auto metadata=[&](Json authored){
+   data["authoredDifficulty"]=std::move(authored);
+   std::ofstream(file)<<data;
+   Game game;ScenarioSetupInfo setup;
+   const bool imported=game.importScenario(file,error,8,131,4,&setup);
+   std::filesystem::remove(file);
+   check(imported,error);
+   check(setup.alliedSlots==std::array<bool,8>{true},"Invalid team sentinel created an alliance");
+   check(game.scenarioRules["difficulty"]==4&&game.resources==startingResources(4),
+         "Authored difficulty changed the chosen gameplay difficulty");
+   return setup.authoredDifficulty;
+  };
+  check(metadata(0)==0&&!metadata("4")&&!metadata(5),"Valid or malformed authored difficulty was interpreted incorrectly");
+ }
  for(int faction=0;faction<FactionCount;++faction){
   Hero hero;
   heroDefaults(hero,faction*16);

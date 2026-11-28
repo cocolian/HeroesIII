@@ -112,6 +112,7 @@ private:
   int generatedFaction=-1,townFaction=-1;
   ScenarioSetupInfo setup;
   std::string victory,loss;
+  int victoryType=255,lossType=255;
  };
  std::optional<ScenarioOpening> openingPreview_;
  int openingPreviewMap_=-1,openingPreviewFaction_=-1;
