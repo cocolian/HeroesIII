@@ -9,6 +9,7 @@ namespace h3 {
 namespace {
 constexpr SDL_Color GoldColor{236,213,130,255},Muted{189,171,135,255},Brown{54,38,24,255};
 constexpr SDL_Color ClassicBlue{25,41,95,255},ClassicGold{175,144,78,255};
+constexpr SDL_Color ChromeText{252,240,200,255};
 constexpr SDL_Rect MinimapAperture{22,27,144,144};
 bool inside(SDL_Rect r,Point p){return p.x>=r.x&&p.y>=r.y&&p.x<r.x+r.w&&p.y<r.y+r.h;}
 SDL_Rect minimapTileBounds(SDL_Rect map,int columns,int rows,Point tile){
@@ -390,13 +391,13 @@ void Desktop::adventure(){
    outline({portraitArea.x-1,portraitArea.y-1,portraitArea.w+2,portraitArea.h+2},ClassicGold);
    const SDL_Rect nameArea{side+70,heroTop+8,112,24};
    SDL_RenderSetClipRect(renderer_,&nameArea);
-   text(shownHeroName(game.hero),nameArea.x+4,nameArea.y+3,13,GoldColor);
+   text(shownHeroName(game.hero),nameArea.x+4,nameArea.y+2,14,ChromeText);
    SDL_RenderSetClipRect(renderer_,nullptr);
    constexpr int attributeFrames[]={0,1,2,5};
    for(int i=0;i<4;++i){
     const SDL_Rect cell{side+70+i*28,heroTop+34,26,36};
     frame("pskil42.def",0,attributeFrames[i],{cell.x+4,cell.y,18,18});
-    centerText(std::to_string(game.primarySkill(i)),{cell.x,cell.y+16,cell.w,19},12,GoldColor);
+    centerText(std::to_string(game.primarySkill(i)),{cell.x,cell.y+16,cell.w,19},12,ChromeText);
    }
   }else{
    text(shownHeroName(game.hero),682+dx,403+dy,12,GoldColor);
@@ -414,7 +415,7 @@ void Desktop::adventure(){
     portrait(stack.unit,{r.x+1,r.y+1,39,34});
     const SDL_Rect label{r.x+1,r.y+r.h-13,r.w-2,12};
     box(label,{31,23,19,232});
-    centerText(quantity,label,10,GoldColor);
+    centerText(quantity,label,11,ChromeText);
    }else{
     portrait(stack.unit,{r.x+1,r.y+1,39,40});
     text(quantity,r.x+3,r.y+30,10);
@@ -423,8 +424,8 @@ void Desktop::adventure(){
   if(tablet){
    const SDL_Rect movement{side+8,heroTop+172,106,14},mana{side+117,heroTop+172,65,14};
    centerText("行动 "+std::to_string(game.hero.movement)+" / "+std::to_string(game.hero.maxMovement),
-              movement,9,GoldColor);
-   centerText("魔法 "+std::to_string(game.hero.mana),mana,9,GoldColor);
+              movement,9,ChromeText);
+   centerText("魔法 "+std::to_string(game.hero.mana),mana,9,ChromeText);
   }
  }else centerText("当前没有英雄",{side+9,heroTop+10,174,36},13,Muted);
 
@@ -443,11 +444,34 @@ void Desktop::adventure(){
    if(!painted){
     if(!originalImage("advmap.pcx",r,SDL_Rect{10,578,56,18}))box(r,ClassicBlue);
     outline(r,ClassicGold);
-    centerText(caption,r,10,GoldColor);
+    const int x=r.x+r.w/2,y=r.y+r.h/2;
+    if(row==4&&column==1){
+     centerText("?",{r.x+1,r.y+1,r.w,r.h},18,{62,32,20,255});
+     centerText("?",r,18,ChromeText);
+    }else{
+     auto shape=[this](const std::array<SDL_FPoint,3>& points,SDL_Color color){
+      const SDL_Vertex vertices[]={{points[0],color,{}},{points[1],color,{}},{points[2],color,{}}};
+      SDL_RenderGeometry(renderer_,nullptr,vertices,3,nullptr,0);
+     };
+     const float cx=float(x),cy=float(y);
+     if(row==4){
+      shape({SDL_FPoint{cx+7,cy-8},{cx+3,cy+3},{cx-3,cy-3}},ChromeText);
+      shape({SDL_FPoint{cx-7,cy+8},{cx+3,cy+3},{cx-3,cy-3}},ClassicGold);
+      outline({x-9,y-9,19,19},ClassicGold);
+     }else{
+      const int direction=column==0?1:-1;
+      const int arrowY=y-3;
+      box({x-2,arrowY-5,5,11},ClassicGold);
+      shape({SDL_FPoint{cx-6,float(arrowY)},{cx+7,float(arrowY)},{cx+.5f,float(arrowY+direction*7)}},ChromeText);
+      box({x-8,y+8,17,2},ClassicGold);
+      box({x-8,y+6,2,3},ChromeText);
+      box({x+7,y+6,2,3},ChromeText);
+     }
+    }
    }
   }
   if(!enabled)box(r,{0,0,0,115});
-  button(r,"",std::move(action),enabled,true,hint);
+  button(r,caption,std::move(action),enabled,true,hint);
   if(inside(r,{mouseX_,mouseY_}))rollover=hint;
  };
  control(0,0,"王国","王国总览：查看英雄、城镇、驻军与日收入",[this]{scene=Scene::Overview;overviewPage_=0;});
@@ -493,15 +517,15 @@ void Desktop::adventure(){
   SDL_RenderSetClipRect(renderer_,&line);
   int pixels=0;
   TTF_SizeUTF8(font(11),statusText.c_str(),&pixels,nullptr);
-  if(pixels>line.w*pixelScale_)text(statusText,line.x,line.y+3,11,GoldColor);
-  else centerText(statusText,line,11,GoldColor);
+  if(pixels>line.w*pixelScale_)text(statusText,line.x,line.y+3,11,ChromeText);
+  else centerText(statusText,line,11,ChromeText);
   SDL_RenderSetClipRect(renderer_,nullptr);
   const int resourceRight=side-3;
   const int resourceLeft=resourceRight/3;
   resourceBar(footerY,resourceRight-resourceLeft,resourceLeft);
   const SDL_Rect calendar{side-2,footerY,189,19};
   if(!originalImage("aresbar.pcx",calendar,SDL_Rect{595,0,199,22}))box(calendar,ClassicBlue);
-  centerText("第 "+std::to_string(month)+" 月  第 "+std::to_string(week)+" 周  第 "+std::to_string(day)+" 日",calendar,10,GoldColor);
+  centerText("第 "+std::to_string(month)+" 月  第 "+std::to_string(week)+" 周  第 "+std::to_string(day)+" 日",calendar,11,ChromeText);
  }else{
   const int saveX=clip.x+clip.w-146;
   const SDL_Rect status{9,sizeCanvas.y-45,saveX-15,18};

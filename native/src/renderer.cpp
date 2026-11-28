@@ -317,11 +317,12 @@ void Desktop::resourceBar(int y,int width,int left){
  constexpr int order[]={Wood,Mercury,Ore,Sulfur,Crystal,Gems,Gold};
  constexpr SDL_Rect crops[]={{364,432,30,29},{140,432,32,29},{217,428,32,32},
   {180,431,32,28},{254,433,32,24},{289,428,32,32},{326,435,32,26}};
+ const bool adventureTablet=tabletFrontEnd_&&scene==Scene::Adventure;
  for(int column=0;column<ResourceCount;column++){
   const int resource=order[column],x=left+column*width/ResourceCount;
   const int cell=(column+1)*width/ResourceCount-column*width/ResourceCount;
   const std::string amount=std::to_string(game.resources[resource]);
-  int fontSize=10,pixels=0;
+  int fontSize=adventureTablet?11:10,pixels=0;
   auto measure=[&]{TTF_SizeUTF8(font(fontSize),amount.c_str(),&pixels,nullptr);return int(std::ceil(pixels/pixelScale_));};
   int amountWidth=measure();
   while(fontSize>7&&iconWidth+gap+amountWidth+2*edge>cell){--fontSize;amountWidth=measure();}
@@ -341,7 +342,7 @@ void Desktop::resourceBar(int y,int width,int left){
    box({x,y,cell,height},{132,18,12,255});outline({x,y,cell,height},GoldColor);
    art("original/resources/Resources.png",{iconX+3,y+2,17,15},crops[resource]);
   }
-  centerText(amount,{labelX,y,amountWidth,height},fontSize,GoldColor);
+  centerText(amount,{labelX,y,amountWidth,height},fontSize,adventureTablet?SDL_Color{252,240,200,255}:GoldColor);
  }
 }
 
