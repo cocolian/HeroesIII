@@ -41,8 +41,8 @@ public:
 private:
  std::filesystem::path root_,saveDir_,inputTrace_;SDL_Window* window_=nullptr;SDL_Renderer* renderer_=nullptr;std::map<int,TTF_Font*> fonts_;std::string fontPath_,titleFontPath_;double pixelScale_=1;
  std::unordered_map<std::string,Image> images_,texts_;Image canvas_,frontFrame_;nlohmann::json manifest_,demo_,hd_,mapArt_,ownerArt_;std::vector<Button> buttons_;std::vector<Step> route_;std::optional<Point> destination_;float camX_=4.5f,camY_=20.5f,zoom_=1;
- SDL_Texture* frontBackground_=nullptr;SDL_FRect frontCover_{};DisplayLayout frontLayout_;
- int frontOutputWidth_=0,frontOutputHeight_=0;bool frontComposited_=false;
+ bool frontBackdropDrawn_=false;
+ bool frontComposited_=false;
  Image minimapTerrain_;
  std::vector<Uint32> minimapPixels_;
  Point heroDirection_{1,0};
@@ -69,6 +69,8 @@ private:
  std::string saveName_,saveComposition_;
  void menuLoad();void openMenuLoad();void openSaveList(bool fromMode=false);void closeMenuLoad();void loadSelectedSave();
  void menuSave();void openMenuSave();void saveNamed();void insertSaveText(const std::string&);void saveManually();
+ enum class SaveIcon { Folder, Disk, Back };
+ void saveControl(SDL_Rect, const char*, SaveIcon, std::function<void()>, bool enabled=true, const std::string& hint={});
  void loadSave(const std::filesystem::path&,const std::string&);
  int treasureSelection_=-1;
  int loadingSteps_=0;void loading();void showLoading(int completed);

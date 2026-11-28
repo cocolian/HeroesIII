@@ -55,8 +55,8 @@ void Desktop::options(){
   for(int level=0;level<10;level++)buttons_.push_back({{track.x+level*19,track.y,19,36},[this,kind,level]{(kind?settings_.effects:settings_.music)=level;applyOptions();if(kind&&audio_)audio_->effect("button.wav");},true,{},std::string(kind?"音效音量：":"音乐音量：")+std::to_string(level)+" / 9；拖动滑块调节，F10 静音"});
  }
  if(toastUntil_>SDL_GetTicks64())text(toast_,X+248,Y+258,11,GoldColor,210);
- button({X+246,Y+298,99,48},"载入进度",[this]{openMenuLoad();},true,false,"打开本地存档列表");
- button({X+357,Y+298,99,48},"保存进度",[this]{openMenuSave();},sessionActive_,false,"为当前进度命名并保存");
+ saveControl({X+246,Y+298,99,48},"载入进度",SaveIcon::Folder,[this]{openMenuLoad();},true,"打开本地存档列表");
+ saveControl({X+357,Y+298,99,48},"保存进度",SaveIcon::Disk,[this]{openMenuSave();},sessionActive_,"为当前进度命名并保存");
  box({X+246,Y+357,99,47},{0,0,0,115});buttons_.push_back({{X+246,Y+357,99,47},[]{},false,{},"重新开始场景：当前版本尚未实现"});
  buttons_.push_back({{X+357,Y+357,99,47},[this]{scene=Scene::Menu;focus_=-1;},true,{},"返回主菜单；可用 Esc 继续当前游戏"});
  buttons_.push_back({{X+246,Y+415,99,47},[this]{requestQuit();},true,{},"退出游戏（Q）"});

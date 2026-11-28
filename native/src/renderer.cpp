@@ -481,7 +481,7 @@ void Desktop::help(){
 #endif
  title("C++ 原生版 · 游戏指南",Scene::Menu);int ww,wh,rw,rh;SDL_GetWindowSize(window_,&ww,&wh);SDL_GetRendererOutputSize(renderer_,&rw,&rh);text("C++20 / SDL · 窗口 "+std::to_string(ww)+"×"+std::to_string(wh)+" / 像素 "+std::to_string(rw)+"×"+std::to_string(rh),40,82,15,GoldColor);text("冒险地图：点击目标规划路线，再次点击或 M 行军。双指滑动或滚轮移动地图；按住后上下拖动缩放，上移放大、下移缩小。",40,126,13,Muted,710);text("H 英雄，T 城镇，C 魔法书，B 市场，O 系统选项，F10 静音，E 结束回合，F4 / Cmd+F 全屏。",40,175,13,Muted,710);text("S 保存到 saves/native/manual.json，L 读取原生存档。战斗中同样可以存读档。",40,224,13,Muted,710);text("城镇：每日建设一次，每周补充兵源。可以远程招募进驻军，英雄入城后才能交换。",40,273,13,Muted,710);text("部队：点击来源和目标整队交换；Shift 点击目标拆分；高级巢穴允许升级已有部队。",40,322,13,Muted,710);text("战斗：点击敌军攻击，点击空地移动。D 或空格防御，W 等待，C 施法，右键取消。",40,371,13,Muted,710);text("已接入九阵营建设与招募。特殊建筑、完整兵种能力、魔法、战役、联机、攻城及动画仍未完成。",40,420,13,Muted,710);button({40,515,220,35},"继续游戏",[this]{scene=Scene::Adventure;settle();});button({306,515,220,35},"保存游戏",[this]{std::string e;say(game.save(saveDir_/"manual.json",e)?"原生存档已保存。":e);});}
 void Desktop::render(){animationTime_=fixedAnimationTime_.value_or(SDL_GetTicks64());int w=0,h=0;SDL_GetRendererOutputSize(renderer_,&w,&h);int ww=0,wh=0;SDL_GetWindowSize(window_,&ww,&wh);auto layout=displayLayout(ww,wh,w,h,scene==Scene::Adventure);pixelScale_=layout.pixelScale;
- frontBackground_=nullptr;frontComposited_=false;frontLayout_=layout;frontOutputWidth_=w;frontOutputHeight_=h;
+ frontBackdropDrawn_=false;frontComposited_=false;
  int cw=layout.pixelWidth,ch=layout.pixelHeight;
  if(!canvas_.texture||canvas_.w!=cw||canvas_.h!=ch){
   if(canvas_.texture)SDL_DestroyTexture(canvas_.texture);
@@ -491,7 +491,7 @@ void Desktop::render(){animationTime_=fixedAnimationTime_.value_or(SDL_GetTicks6
  if(SDL_SetRenderTarget(renderer_,canvas_.texture)!=0)throw std::runtime_error(SDL_GetError());
  SDL_RenderSetViewport(renderer_,nullptr);SDL_RenderSetScale(renderer_,float(pixelScale_),float(pixelScale_));SDL_RenderSetClipRect(renderer_,nullptr);buttons_.clear();SDL_SetRenderDrawColor(renderer_,7,6,5,255);SDL_RenderClear(renderer_);switch(scene){case Scene::Pandora:pandoraDialog();break;case Scene::Treasure:treasureDialog();break;case Scene::Loading:loading();break;case Scene::Combination:combinationDialog();break;case Scene::PortalChoice:adventureSpellPanel();break;case Scene::WorldSurvey:worldSurvey();break;case Scene::Menu:menu();break;case Scene::Adventure:adventure();break;case Scene::Town:town();break;case Scene::Build:build();break;case Scene::Recruit:recruit();break;case Scene::Army:army();break;case Scene::Split:split();break;case Scene::Hero:hero();break;case Scene::Spells:spellbook();break;case Scene::Battle:battle();break;case Scene::Level:level();break;case Scene::Report:report();break;case Scene::Help:help();break;case Scene::Codex:codex();break;case Scene::Scenario:scenario();break;case Scene::University:university();break;case Scene::MageGuild:mageGuild();break;case Scene::Market:market();break;case Scene::BuildConfirm:buildConfirm();break;case Scene::Fort:fort();break;case Scene::Options:options();break;case Scene::Outcome:outcome();break;case Scene::Visit:visitDialog();break;case Scene::Puzzle:puzzle();break;case Scene::Maps:mapLibrary();break;case Scene::Tavern:tavern();break;case Scene::Journal:journal();break;case Scene::Meeting:meeting();break;case Scene::Neutral:neutralDialog();break;case Scene::TownService:townServices();break;case Scene::Overview:kingdomOverview();break;case Scene::BattleExit:battleExitDialog();break;case Scene::Necromancy:necromancyDialog();break;}if(scene!=Scene::Menu&&focus_>=0&&focus_<int(buttons_.size())){auto r=buttons_[focus_].rect;outline({r.x-2,r.y-2,r.w+4,r.h+4},{255,245,170,255});}if(toastUntil_>SDL_GetTicks64()&&scene!=Scene::Loading&&scene!=Scene::Treasure&&scene!=Scene::Pandora&&scene!=Scene::Adventure&&scene!=Scene::Market&&scene!=Scene::Town&&scene!=Scene::Build&&scene!=Scene::BuildConfirm&&scene!=Scene::Fort&&scene!=Scene::Recruit&&scene!=Scene::Options&&scene!=Scene::Battle&&scene!=Scene::MageGuild&&scene!=Scene::Report&&scene!=Scene::Level&&scene!=Scene::Outcome&&scene!=Scene::Visit&&scene!=Scene::Puzzle&&scene!=Scene::Maps){panel({80,555,640,35});text(toast_,92,565,12,GoldColor,610);}drawButtonHint();drawAdventureCursor();SDL_RenderFlush(renderer_);SDL_SetRenderTarget(renderer_,nullptr);SDL_RenderSetViewport(renderer_,nullptr);SDL_RenderSetScale(renderer_,1,1);SDL_RenderSetClipRect(renderer_,nullptr);
  SDL_Rect full{layout.pixelX,layout.pixelY,canvas_.w,canvas_.h};
- if(frontBackground_&&(w!=cw||h!=ch)){
+ if(frontBackdropDrawn_&&(w!=cw||h!=ch)){
   if(!frontFrame_.texture||frontFrame_.w!=w||frontFrame_.h!=h){
    if(frontFrame_.texture)SDL_DestroyTexture(frontFrame_.texture);
    frontFrame_={SDL_CreateTexture(renderer_,SDL_PIXELFORMAT_RGBA8888,SDL_TEXTUREACCESS_TARGET,w,h),w,h};
@@ -500,8 +500,12 @@ void Desktop::render(){animationTime_=fixedAnimationTime_.value_or(SDL_GetTicks6
   if(frontFrame_.texture&&SDL_SetRenderTarget(renderer_,frontFrame_.texture)==0){
    SDL_RenderSetViewport(renderer_,nullptr);SDL_RenderSetScale(renderer_,1,1);
    SDL_RenderSetClipRect(renderer_,nullptr);
-   SDL_SetRenderDrawColor(renderer_,0,0,0,255);SDL_RenderClear(renderer_);
-   SDL_RenderCopyF(renderer_,frontBackground_,nullptr,&frontCover_);
+   // The game artwork and controls share the 4:3 canvas. Use a separate
+   // warm frame in the unused space on wider screens.
+   SDL_SetRenderDrawColor(renderer_,39,31,26,255);SDL_RenderClear(renderer_);
+   const int border=std::max(1,int(std::lround(layout.pixelScale)));
+   box({full.x-border*3,full.y-border*3,full.w+border*6,full.h+border*6},{24,19,16,255});
+   box({full.x-border,full.y-border,full.w+border*2,full.h+border*2},{136,106,64,255});
    SDL_RenderCopy(renderer_,canvas_.texture,nullptr,&full);frontComposited_=true;
    SDL_SetRenderTarget(renderer_,nullptr);
   }

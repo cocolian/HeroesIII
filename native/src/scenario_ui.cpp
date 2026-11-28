@@ -7,7 +7,9 @@
 
 namespace h3 {
 namespace {
-constexpr SDL_Color GoldColor{236,213,130,255},Muted{189,171,135,255},Green{125,195,111,255};
+constexpr SDL_Color GoldColor{236,213,130,255},Muted{189,171,135,255};
+constexpr SDL_Color Bronze{185,145,74,255},DarkBronze{104,78,52,255};
+constexpr SDL_Color Inset{47,38,30,255},Selected{97,65,36,255};
 constexpr const char* SeatNames[]={"红","蓝","褐","绿","橙","紫","青","粉"};
 constexpr SDL_Color SeatColors[]={{178,62,55,255},{72,121,204,255},{160,127,89,255},{70,151,84,255},
                                  {202,117,59,255},{137,90,168,255},{57,151,152,255},{188,105,144,255}};
@@ -132,7 +134,7 @@ void Desktop::scenario(){
  const bool videoMap=entry["id"]=="dead-and-buried-1";
  const bool canChooseHero=opening&&opening->generatedFaction>=0&&!videoMap;
  auto name=entry["title"].get<std::string>();
- text("当前地图："+shortened(name,28)+(selectedMap_==0?"（可游玩）":playable?"（原图探索）":"（仅预览）"),35,511,12,playable?Green:GoldColor);
+ text("当前地图："+shortened(name,28)+(selectedMap_==0?"（可游玩）":playable?"（原图探索）":"（仅预览）"),35,511,12,playable?GoldColor:Muted);
  std::string openingNote=selectedMap_==0?"边境练习地图，支持九种起始城镇。":
      canChooseHero?"可为随机开局选择同阵营英雄。":opening&&opening->setup.hasVariableTown?
      "阵营偏好只应用于地图中的可变城镇。":"该地图已指定开局。";
@@ -189,8 +191,9 @@ void Desktop::mapOpeningOptions(){
  int seat=0;
  for(int player=0;player<8;++player)if(setup.activeSlots[player]){
   const SDL_Rect marker{34+seat*40,501,37,28};
-  box(marker,{37,29,23,255});
-  box({marker.x,marker.y,marker.w,3},SeatColors[player]);
+  box(marker,Inset);
+  outline(marker,player==setup.player?Bronze:DarkBronze);
+  box({marker.x+1,marker.y+1,marker.w-2,3},SeatColors[player]);
   centerText(std::string(SeatNames[player])+(player==setup.player?" · 我":" · 机"),marker,9,player==setup.player?GoldColor:Muted);
   ++seat;
  }
@@ -213,14 +216,14 @@ void Desktop::mapLibrary(){
  if(mapsAdvanced_)mapOpeningOptions();
  else{
   text("场景名称",34,60,12,Muted);rightText("地图尺寸",{282,53,74,24},11,Muted);
-  box({28,78,332,1},{161,134,81,255});
+  box({28,78,332,1},Bronze);
   int pages=(int(entries.size())+5)/6;
   for(int row=0;row<6;++row){
    int index=mapPage_*6+row;if(index>=int(entries.size()))break;const auto&item=entries[index];
    SDL_Rect r{28,82+row*58,332,53};
    const bool selected=index==selectedMap_;
-   box(r,selected?SDL_Color{87,69,39,255}:row%2?SDL_Color{49,38,29,235}:SDL_Color{40,31,24,235});
-   box({r.x,r.y+r.h-1,r.w,1},{108,95,64,255});
+   box(r,selected?Selected:row%2?Inset:SDL_Color{40,31,24,255});
+   box({r.x,r.y+r.h-1,r.w,1},DarkBronze);
    if(selected){outline(r,GoldColor);box({r.x,r.y,3,r.h},GoldColor);}
    text(shortened(item["title"],24),r.x+11,r.y+7,14,GoldColor,228);
    text(shortened(item["variant"],29),r.x+11,r.y+31,10,Muted,223);
@@ -258,7 +261,7 @@ void Desktop::mapLibrary(){
    art(previews[mapLevel_],{preview.x+(preview.w-w)/2,preview.y+(preview.h-h)/2,w,h},{},false);
   }
  }
- outline(preview,{140,115,65,255});
+ outline(preview,Bronze);
  const std::string description=item.value("description",std::string{});
  const SDL_Rect descriptionBounds{414,329,342,45};
  if(!description.empty()&&SDL_RenderSetClipRect(renderer_,&descriptionBounds)==0){
@@ -267,8 +270,19 @@ void Desktop::mapLibrary(){
   text("场景简报",414,311,12,GoldColor);
  }
  if(opening){
+  // A pennant and a split shield identify the two condition rows even in grayscale.
+  box({404,379,1,11},Bronze);
+  box({405,379,7,2},GoldColor);
+  box({405,381,6,1},GoldColor);
+  box({405,382,4,1},Bronze);
   text("胜利",414,376,12,GoldColor);
   text(opening->victory,450,376,12,Muted,303);
+  box({404,406,8,5},Bronze);
+  box({405,411,6,1},Bronze);
+  box({406,412,4,1},Bronze);
+  box({407,413,2,1},Bronze);
+  box({408,406,1,2},Inset);
+  box({407,408,1,2},Inset);
   text("失败",414,403,12,GoldColor);
   text(opening->loss,450,403,12,Muted,303);
  }
@@ -279,12 +293,13 @@ void Desktop::mapLibrary(){
   SDL_Rect r{508+index*32,456,30,63};
   const char* level[]={"易","普","难","专","极"};
   const bool selected=index==(scenarioVideoPreset_?4:scenarioDifficulty_);
-  box(r,selected?SDL_Color{96,73,37,255}:SDL_Color{49,38,29,235});
+  box(r,selected?Selected:Inset);
+  outline(r,selected?GoldColor:DarkBronze);
+  box({r.x+4,r.y+39,r.w-8,1},selected?Bronze:DarkBronze);
   centerText(level[index],{r.x,r.y+5,r.w,33},14,selected?GoldColor:Muted);
   centerText(difficulty[index],{r.x,r.y+40,r.w,20},9,GoldColor);
   button(r,"",[this,index]{scenarioVideoPreset_=false;scenarioDifficulty_=index;},
          true,true,"场景难度 "+std::string(difficulty[index])+"：直接选择，不改变当前游戏");
-  if(selected)outline(r,GoldColor);
  }
  if(toastUntil_>SDL_GetTicks64()&&toast_.starts_with("地图载入失败：")){
   panel({408,346,349,73});
