@@ -16,10 +16,11 @@ struct DisplayLayout {
  int width=800,height=600,pixelWidth=800,pixelHeight=600,pixelX=0,pixelY=0;
  double pointScale=1,pixelScale=1,pointX=0,pointY=0;
 };
-inline DisplayLayout displayLayout(int windowWidth,int windowHeight,int outputWidth,int outputHeight,bool expandMap){
+inline DisplayLayout displayLayout(int windowWidth,int windowHeight,int outputWidth,int outputHeight,bool expandMap,bool inset=false){
  auto size=logicalCanvasSize(windowWidth,windowHeight,expandMap);DisplayLayout out;out.width=size[0];out.height=size[1];
- out.pointScale=std::min(windowWidth/double(out.width),windowHeight/double(out.height));
- out.pixelScale=std::min(outputWidth/double(out.width),outputHeight/double(out.height));
+ const double frameScale=inset?.92:1.;
+ out.pointScale=frameScale*std::min(windowWidth/double(out.width),windowHeight/double(out.height));
+ out.pixelScale=frameScale*std::min(outputWidth/double(out.width),outputHeight/double(out.height));
  out.pointX=(windowWidth-out.width*out.pointScale)/2;out.pointY=(windowHeight-out.height*out.pointScale)/2;
  out.pixelWidth=int(std::lround(out.width*out.pixelScale));out.pixelHeight=int(std::lround(out.height*out.pixelScale));
  out.pixelX=(outputWidth-out.pixelWidth)/2;out.pixelY=(outputHeight-out.pixelHeight)/2;return out;

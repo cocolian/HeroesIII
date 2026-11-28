@@ -34,7 +34,12 @@ void Desktop::hintRenderTests(const std::filesystem::path&directory){
  auto hover=[&](Point p){movePointer(p);fixedAnimationTime_=clock+=1000;render();check(!hintBounds_,"Hover help appeared without a dwell");fixedAnimationTime_=clock+=500;render();check(hintBounds_.has_value(),"Hover help did not appear after dwell");auto r=*hintBounds_;auto size=canvasLogicalSize();check(r.x>=0&&r.y>=0&&r.x+r.w<=size.x&&r.y+r.h<=size.y,"Help overflowed the canvas");};
  auto shot=[&](const char*name){check(screenshot(directory/(std::string("help-")+name+".png")),"Help screenshot failed");};
  setup(Scene::Adventure);render();auto before=game.toJson();auto r=buttons_.back().rect;hover({r.x+r.w/2,r.y+r.h/2});shot("adventure");check(game.toJson()==before,"Hover changed gameplay or RNG");
- setup(Scene::Options);render();hover({415,155});check(hintText_.find("尚未实现")!=std::string::npos&&hintText_.find("不可用")!=std::string::npos,"Disabled option did not explain its state");shot("disabled-option");
+ setup(Scene::Options);
+ const bool previousSession=sessionActive_;sessionActive_=false;
+ render();hover({560,378});
+ check(hintText_.find("开始或读入游戏后可保存")!=std::string::npos&&hintText_.find("不可用")!=std::string::npos,
+       "Disabled save did not explain its state");
+ shot("disabled-option");sessionActive_=previousSession;
  setup(Scene::Battle);render();before=game.toJson();SDL_Event e{};e.type=SDL_MOUSEBUTTONDOWN;e.button.button=SDL_BUTTON_RIGHT;e.button.x=667;e.button.y=578;handleEvent(e);render();check(rightHelp_&&hintBounds_&&game.toJson()==before&&scene==Scene::Battle,"Right-click help activated the combat control");shot("battle-right-click");
  e.type=SDL_MOUSEBUTTONUP;handleEvent(e);render();check(!rightHelp_&&!hintBounds_&&game.toJson()==before,"Right release activated a control or retained its popup");
  pendingSpell_=MagicArrow;e.type=SDL_MOUSEBUTTONDOWN;handleEvent(e);check(pendingSpell_<0&&!rightHelp_&&game.toJson()==before,"Right-click no longer cancels spell targeting");

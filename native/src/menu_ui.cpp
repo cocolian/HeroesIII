@@ -19,6 +19,9 @@ constexpr MenuItem Items[]={
 constexpr int SavesPerPage=6;
 constexpr SDL_Color SaveGold{236,213,130,255};
 constexpr SDL_Color SaveMuted{178,153,118,255};
+constexpr SDL_Color Plate{33,36,41,255};
+constexpr SDL_Color PanelEdge{118,92,62,255};
+constexpr const char* ShadowBackdrop="assets/demo/ui/sod-mainmenu.png";
 bool safeSaveName(const std::string& name){
  return name.size()<=90&&name.find_first_not_of(' ')!=std::string::npos&&name!="."&&name!=".."&&
         std::none_of(name.begin(),name.end(),[](unsigned char c){return c<32||c==127||c=='/'||c=='\\'||c==':';});
@@ -34,14 +37,48 @@ std::string saveDate(std::filesystem::file_time_type modified){
  return date;
 }
 }
+bool Desktop::insetFrontEnd()const{
+ return tabletFrontEnd_&&(scene==Scene::Menu||scene==Scene::Loading||scene==Scene::Scenario||scene==Scene::Maps);
+}
+void Desktop::clearMenuContext(){
+ if(menuContext_.texture)SDL_DestroyTexture(menuContext_.texture);
+ menuContext_={};
+}
+void Desktop::rememberMenuContext(){
+ clearMenuContext();
+ if(scene==Scene::Menu||!canvas_.texture)return;
+ auto* previous=SDL_GetRenderTarget(renderer_);
+ auto* snapshot=SDL_CreateTexture(renderer_,SDL_PIXELFORMAT_RGBA8888,SDL_TEXTUREACCESS_TARGET,canvas_.w,canvas_.h);
+ if(!snapshot)return;
+ if(SDL_SetRenderTarget(renderer_,snapshot)!=0){SDL_DestroyTexture(snapshot);return;}
+ SDL_RenderSetViewport(renderer_,nullptr);
+ SDL_RenderSetClipRect(renderer_,nullptr);
+ SDL_RenderSetScale(renderer_,1,1);
+ const bool copied=SDL_RenderCopy(renderer_,canvas_.texture,nullptr,nullptr)==0;
+ SDL_SetRenderTarget(renderer_,previous);
+ if(copied)menuContext_={snapshot,canvas_.w,canvas_.h};
+ else SDL_DestroyTexture(snapshot);
+}
+bool Desktop::drawMenuContext(){
+ if(!menuContext_.texture)return false;
+ const float scale=std::min(800.f/menuContext_.w,600.f/menuContext_.h);
+ const float width=menuContext_.w*scale,height=menuContext_.h*scale;
+ const SDL_FRect target{(800-width)*.5f,(600-height)*.5f,width,height};
+ box({0,0,800,600},Plate);
+ if(SDL_RenderCopyF(renderer_,menuContext_.texture,nullptr,&target)!=0)return false;
+ box({0,0,800,600},{8,7,6,126});
+ frontBackdropDrawn_=true;
+ return true;
+}
 std::string Desktop::frontEndPath(const std::string& filename)const{
+ if(filename=="gamselbk"&&tabletFrontEnd_&&std::filesystem::is_regular_file(root_/ShadowBackdrop))return ShadowBackdrop;
  // A personal device build may bundle a few licensed images locally. The
  // public source and ordinary builds keep the previous stand-alone fallback.
  for(const auto* directory:{"LicensedUI/","gog/.reference-ui/complete/"}){
   const auto local=directory+filename+".png";
   if(std::filesystem::is_regular_file(root_/local))return local;
  }
- if(filename=="gamselbk")return "assets/demo/ui/sod-mainmenu.png";
+ if(filename=="gamselbk")return ShadowBackdrop;
  if(!demo_.contains("pcx"))return {};
  const auto& catalog=demo_["pcx"];
  auto at=catalog.find(filename+".pcx");
@@ -108,6 +145,7 @@ void Desktop::openMenuLoad(){
  marching_=false;
  cancelPointer();
  flushAutosave();
+ rememberMenuContext();
  scene=Scene::Menu;
  if(fromMain&&tabletFrontEnd_){menuView_=MenuView::LoadMode;focus_=-1;toastUntil_=0;return;}
  openSaveList();
@@ -118,7 +156,7 @@ void Desktop::openSaveList(bool fromMode){
   std::error_code error;
   if(std::filesystem::symlink_status(path,error).type()!=std::filesystem::file_type::regular)return;
   auto modified=std::filesystem::last_write_time(path,error);
-  saveEntries_.push_back({path,std::move(title),modified});
+  saveEntries_.push_back({path,std::move(title),modified,{}});
  };
  addSave(saveDir_/"manual.json","快速存档");
  addSave(saveDir_/"autosave.json","自动存档");
@@ -134,7 +172,7 @@ void Desktop::openSaveList(bool fromMode){
  });
  loadFromMode_=fromMode;
  menuView_=MenuView::Load;
- menuSaveChoice_=saveEntries_.empty()?-1:0;
+ selectSaveEntry(saveEntries_.empty()?-1:0);
  menuSavePage_=0;
  focus_=-1;
  toastUntil_=0;
@@ -143,8 +181,27 @@ void Desktop::closeMenuLoad(){
  if(menuView_==MenuView::Save){SDL_StopTextInput();saveComposition_.clear();}
  scene=menuLoadReturn_;
  menuView_=menuView_==MenuView::Load&&loadFromMode_?MenuView::LoadMode:MenuView::Main;
+ clearMenuContext();
  focus_=-1;
  toastUntil_=0;
+}
+void Desktop::selectSaveEntry(int index){
+ menuSaveChoice_=index;
+ if(index<0||index>=int(saveEntries_.size()))return;
+ auto& entry=saveEntries_[index];
+ if(entry.summaryRead)return;
+ entry.summaryRead=true;
+ std::ifstream file(entry.path,std::ios::binary);
+ if(!file)return;
+ const auto summary=nlohmann::json::parse(file,[](int depth,auto event,const auto& value){
+  return depth!=1||event!=nlohmann::json::parse_event_t::key||value=="scenarioName"||value=="day"||value=="format";
+ },false);
+ if(!summary.is_object()||!summary.contains("format")||summary["format"]!="heroes3-native")return;
+ const auto name=summary.find("scenarioName");
+ if(name!=summary.end()&&name->is_string())entry.scenario=name->get<std::string>();
+ if(entry.scenario.empty())entry.scenario="边境练习图";
+ const auto day=summary.find("day");
+ if(day!=summary.end()&&day->is_number_integer())entry.day=day->get<int>();
 }
 void Desktop::loadSelectedSave(){
  if(menuSaveChoice_<0||menuSaveChoice_>=int(saveEntries_.size()))return;
@@ -153,14 +210,16 @@ void Desktop::loadSelectedSave(){
 }
 void Desktop::saveControl(SDL_Rect bounds,const char* label,SaveIcon icon,std::function<void()> action,bool enabled,const std::string& hint){
  const bool pressed=enabled&&mouseLeftDown_&&pressedScene_==scene&&pressedButton_==int(buttons_.size());
+ const bool focused=enabled&&focus_==int(buttons_.size());
  const SDL_Color fill=enabled?(pressed?SDL_Color{55,37,26,255}:SDL_Color{83,55,37,255}):SDL_Color{47,37,28,255};
  const SDL_Color ink=enabled?SaveGold:SDL_Color{136,116,91,255};
  box(bounds,fill);
- outline(bounds,enabled?SDL_Color{188,146,77,255}:SDL_Color{102,83,57,255});
+ outline(bounds,focused?SaveGold:enabled?SDL_Color{188,146,77,255}:SDL_Color{102,83,57,255});
  box({bounds.x+2,bounds.y+2,bounds.w-4,1},enabled?SDL_Color{130,88,52,255}:fill);
  button(bounds,label,std::move(action),enabled,true,hint);
+ const int fontSize=bounds.h>=52&&bounds.w>=180?16:12;
  int labelPixels=0;
- TTF_SizeUTF8(font(12),label,&labelPixels,nullptr);
+ TTF_SizeUTF8(font(fontSize),label,&labelPixels,nullptr);
  const int labelWidth=int(std::lround(labelPixels/pixelScale_));
  const int x=bounds.x+(bounds.w-labelWidth-19)/2;
  const int y=bounds.y+(bounds.h-12)/2+(pressed?1:0);
@@ -181,32 +240,71 @@ void Desktop::saveControl(SDL_Rect bounds,const char* label,SaveIcon icon,std::f
    SDL_RenderDrawLine(renderer_,x+2,y+6,x+6,y+2);
    SDL_RenderDrawLine(renderer_,x+2,y+6,x+6,y+10);
    break;
+  case SaveIcon::Map:
+   outline({x,y+1,13,11},ink);
+   box({x+4,y+2,1,9},ink);
+   box({x+8,y+2,1,9},ink);
+   box({x+9,y+5,3,2},ink);
+   break;
+  case SaveIcon::Trophy:
+   outline({x+2,y+1,9,6},ink);
+   box({x,y+2,2,3},ink);
+   box({x+11,y+2,2,3},ink);
+   box({x+6,y+7,1,4},ink);
+   box({x+3,y+11,7,1},ink);
+   break;
+  case SaveIcon::Info:
+   outline({x+1,y,11,12},ink);
+   box({x+6,y+3,1,1},ink);
+   box({x+6,y+5,1,5},ink);
+   break;
+  case SaveIcon::Exit:
+   outline({x,y,8,12},ink);
+   box({x+5,y+5,8,2},ink);
+   box({x+10,y+3,2,6},ink);
+   break;
  }
- centerText(label,{x+19,bounds.y+(pressed?1:0),labelWidth,bounds.h},12,ink);
+ centerText(label,{x+19,bounds.y+(pressed?1:0),labelWidth,bounds.h},fontSize,ink);
 }
 void Desktop::menuLoad(){
- panel({68,68,691,480});
- text("读取进度",94,92,23,SaveGold);
- box({94,145,274,317},{36,26,21,255});
- outline({94,145,274,317},{105,74,46,255});
+ panel({62,58,696,496});
+ box({63,59,694,52},Plate);
+ text("读取进度",84,73,23,SaveGold);
+ rightText(std::to_string(saveEntries_.size())+" 个本地存档",{565,66,169,38},13,SaveMuted);
+ box({64,110,692,1},PanelEdge);
+ constexpr SDL_Rect details{84,126,288,351};
+ box(details,{31,33,38,255});
+ outline(details,PanelEdge);
  if(menuSaveChoice_>=0){
   const auto& entry=saveEntries_[menuSaveChoice_];
-  text(entry.title,111,169,18,SaveGold,238);
-  text(saveDate(entry.modified),111,255,14,SaveMuted);
+  const SDL_Rect selectedTitle{102,146,251,62};
+  SDL_RenderSetClipRect(renderer_,&selectedTitle);
+  text(entry.title,102,146,21,SaveGold,251);
+  SDL_RenderSetClipRect(renderer_,nullptr);
+  box({102,214,251,1},PanelEdge);
+  if(!entry.scenario.empty()){
+   text("场景",102,229,12,SaveMuted);
+   text(entry.scenario,102,251,17,SaveGold,251);
+  }
+  if(entry.day>0)text("第 "+std::to_string(entry.day)+" 天",102,310,15,SaveGold);
+  text("保存时间",102,366,13,SaveMuted);
+  text(saveDate(entry.modified),102,388,14,SaveGold);
  }
  const int first=menuSavePage_*SavesPerPage;
  const int limit=std::min(int(saveEntries_.size()),first+SavesPerPage);
  for(int slot=first;slot<limit;++slot){
   const SDL_Rect row{393,126+(slot-first)*53,340,47};
   const auto& entry=saveEntries_[slot];
-  box(row,menuSaveChoice_==slot?SDL_Color{87,57,34,255}:SDL_Color{46,35,28,255});
-  outline(row,menuSaveChoice_==slot?SaveGold:SDL_Color{117,84,55,255});
+  const bool selected=menuSaveChoice_==slot;
+  box(row,selected?SDL_Color{81,62,44,255}:Plate);
+  outline(row,selected?SaveGold:PanelEdge);
+  if(selected)box({row.x+1,row.y+1,3,row.h-2},SaveGold);
   const SDL_Rect rowText{row.x+11,row.y+4,row.w-22,row.h-8};
   SDL_RenderSetClipRect(renderer_,&rowText);
   text(entry.title,row.x+12,row.y+7,13,SaveGold);
   text(saveDate(entry.modified),row.x+12,row.y+24,10,SaveMuted);
   SDL_RenderSetClipRect(renderer_,nullptr);
-  button(row,"",[this,slot]{menuSaveChoice_=slot;},true,true,entry.title);
+  button(row,"",[this,slot]{selectSaveEntry(slot);},true,true,entry.title);
  }
  if(saveEntries_.empty())centerText("暂无本地存档",{393,126,340,290},17,SaveMuted);
  const int pages=(int(saveEntries_.size())+SavesPerPage-1)/SavesPerPage;
@@ -215,14 +313,15 @@ void Desktop::menuLoad(){
   centerText(std::to_string(menuSavePage_+1)+" / "+std::to_string(pages),{492,453,137,32},13,SaveGold);
   button({636,453,70,32},"下一页",[this]{++menuSavePage_;},menuSavePage_+1<pages);
  }
- saveControl({453,514,64,32},"返回",SaveIcon::Back,[this]{closeMenuLoad();},true,"取消读档，返回上一界面（Esc）");
- saveControl({653,514,64,32},"读取",SaveIcon::Folder,[this]{loadSelectedSave();},menuSaveChoice_>=0,"读取选中的存档（Enter）");
+ saveControl({419,500,112,44},"返回",SaveIcon::Back,[this]{closeMenuLoad();},true,"取消读档，返回上一界面（Esc）");
+ saveControl({620,500,113,44},"读取",SaveIcon::Folder,[this]{loadSelectedSave();},menuSaveChoice_>=0,"读取选中的存档（Enter）");
 }
 void Desktop::openMenuSave(){
  if(!sessionActive_){say("请先开始或读入一局游戏。");return;}
  menuLoadReturn_=scene;
  marching_=false;
  cancelPointer();
+ rememberMenuContext();
  scene=Scene::Menu;
  menuView_=MenuView::Save;
  saveName_="";
@@ -255,7 +354,9 @@ void Desktop::saveNamed(){
 void Desktop::menuSave(){
  const SDL_Rect field{204,134,315,42};
  panel({178,53,444,220});
- text("保存进度",204,77,22);
+ box({179,54,442,50},Plate);
+ box({181,103,438,1},PanelEdge);
+ text("保存进度",204,66,22,SaveGold);
  text("存档名称",204,113,13);
  box(field,{38,29,24,255});
  outline(field,{191,148,80,255});
@@ -271,31 +372,34 @@ void Desktop::menuSave(){
  saveControl({445,215,151,38},saveOverwrite_?"确认覆盖":"保存",SaveIcon::Disk,[this]{saveNamed();},safeSaveName(saveName_));
 }
 void Desktop::menu(){
- frontEndBackdrop("gamselbk");
- if(menuView_==MenuView::LoadMode){
-  panel({188,176,424,248});
-  centerText("读取进度",{214,193,372,42},24);
-  saveControl({234,258,332,54},"单人存档",SaveIcon::Folder,[this]{openSaveList(true);});
-  saveControl({294,350,212,39},"返回主菜单",SaveIcon::Back,[this]{closeMenuLoad();});
-  return;
- }
+ const bool modal=menuView_==MenuView::Load||menuView_==MenuView::Save||menuView_==MenuView::ConfirmQuit;
+ if(!modal||!drawMenuContext())frontEndBackdrop("gamselbk");
  if(menuView_==MenuView::Save){menuSave();return;}
- if(menuView_==MenuView::NewGame){
-  panel({188,176,424,248});
-  centerText("新游戏",{214,193,372,42},24);
-  button({234,258,332,54},"单人场景",[this]{
-   mapsFromMenu_=true;mapsAdvanced_=false;scene=Scene::Maps;
-   mapPage_=selectedMap_/6;focus_=-1;
+ if(menuView_==MenuView::LoadMode||menuView_==MenuView::NewGame){
+  const bool load=menuView_==MenuView::LoadMode;
+  panel({516,156,254,280});
+  box({517,157,252,72},Plate);
+  centerText(load?"读取进度":"新游戏",{530,169,226,48},25,SaveGold);
+  box({531,226,224,1},PanelEdge);
+  saveControl({536,256,214,56},load?"单人存档":"单人场景",load?SaveIcon::Folder:SaveIcon::Map,[this,load]{
+   if(load)openSaveList(true);
+   else{
+    mapsFromMenu_=true;mapsAdvanced_=false;scene=Scene::Maps;
+    mapPage_=selectedMap_/6;focus_=-1;
+   }
   });
-  button({294,350,212,39},"返回主菜单",[this]{menuView_=MenuView::Main;focus_=-1;});
+  saveControl({536,348,214,50},"返回主菜单",SaveIcon::Back,[this,load]{
+   if(load)closeMenuLoad();else{menuView_=MenuView::Main;focus_=-1;}
+  });
   return;
  }
  if(menuView_==MenuView::ConfirmQuit){
-  panel({172,210,456,188});
-  centerText("退出游戏？",{194,223,412,40},24);
-  centerText("当前进度将写入自动存档。",{194,274,412,30},15);
-  button({218,329,152,40},"取消",[this]{cancelQuit();});
-  button({430,329,152,40},"保存并退出",[this]{finishQuit();});
+  panel({180,206,440,194});
+  box({181,207,438,54},Plate);
+  centerText("退出游戏？",{198,212,404,45},23,SaveGold);
+  centerText("当前进度将写入自动存档。",{198,273,404,32},15);
+  saveControl({215,325,164,48},"取消",SaveIcon::Back,[this]{cancelQuit();});
+  saveControl({421,325,164,48},"保存并退出",SaveIcon::Exit,[this]{finishQuit();});
   return;
  }
  if(menuView_==MenuView::Load){menuLoad();return;}
@@ -312,6 +416,17 @@ void Desktop::menu(){
   }
   originalButton({610,452,64,32},"iokay.def",0,[this]{menuView_=MenuView::Main;focus_=-1;});return;
  }
+ if(tabletFrontEnd_){
+  constexpr SDL_Rect rail{524,39,241,503};
+  box(rail,{28,31,36,238});
+  outline(rail,PanelEdge);
+  saveControl({542,58,205,62},"新游戏",SaveIcon::Map,[this]{openNewGame();},true,"选择单人场景（N）");
+  saveControl({542,158,205,62},"读取进度",SaveIcon::Folder,[this]{openMenuLoad();},true,"读取本地存档（L）");
+  saveControl({542,258,205,62},"最高得分",SaveIcon::Trophy,[this]{menuView_=MenuView::Scores;focus_=-1;},true,"查看练习地图成绩（H）");
+  saveControl({542,358,205,62},"制作组",SaveIcon::Info,[this]{menuView_=MenuView::Credits;focus_=-1;},true,"查看游戏制作信息（C）");
+  saveControl({542,458,205,62},"退出游戏",SaveIcon::Exit,[this]{requestQuit();},true,"关闭游戏（Q）");
+  return;
+ }
  menuButton(Items[0].rect,Items[0].asset,[this]{openNewGame();});
  menuButton(Items[1].rect,Items[1].asset,[this]{openMenuLoad();});
  menuButton(Items[2].rect,Items[2].asset,[this]{menuView_=MenuView::Scores;focus_=-1;});
@@ -322,6 +437,8 @@ void Desktop::requestQuit(){
  if(!tabletFrontEnd_||!sessionActive_){finishQuit();return;}
  if(scene==Scene::Menu&&menuView_==MenuView::ConfirmQuit)return;
  marching_=false;cancelPointer();
+ if(scene!=Scene::Menu)rememberMenuContext();
+ if(scene==Scene::Menu&&menuView_==MenuView::Save)SDL_StopTextInput();
  quitReturn_=scene;quitReturnMenu_=menuView_;
  scene=Scene::Menu;menuView_=MenuView::ConfirmQuit;focus_=-1;
 }
@@ -339,13 +456,16 @@ void Desktop::finishQuit(){
  if(autosave_)autosave_->takeError();
  autosaveDirty_=false;
  sessionActive_=false;
+ clearMenuContext();
  route_.clear();destination_.reset();autoCombat_=false;battleMotion_.clear();
  running_=false;
 }
 void Desktop::cancelQuit(){
  scene=quitReturn_;menuView_=quitReturnMenu_;focus_=-1;toastUntil_=0;
+ if(scene!=Scene::Menu)clearMenuContext();
 }
 void Desktop::openNewGame(){
+ clearMenuContext();
  mapsFromMenu_=mapsAdvanced_=false;
  if(tabletFrontEnd_){scene=Scene::Menu;menuView_=MenuView::NewGame;}
  else scene=Scene::Scenario;
@@ -353,6 +473,7 @@ void Desktop::openNewGame(){
 }
 void Desktop::menuRenderTests(const std::filesystem::path&directory){
  auto check=[](bool ok,const char*message){if(!ok)throw std::runtime_error(message);};
+ const bool tablet=tabletFrontEnd_;tabletFrontEnd_=false;
  int oldW=0,oldH=0;SDL_GetWindowSize(window_,&oldW,&oldH);SDL_SetWindowSize(window_,800,600);auto previous=settings_;
  game=Game::create();scene=Scene::Menu;menuView_=MenuView::Main;fixedAnimationTime_=0;mouseX_=mouseY_=-1000;focus_=-1;toastUntil_=0;cancelPointer();auto before=game.toJson();
  auto shot=[&](const char*name){toastUntil_=0;render();check(screenshot(directory/(std::string(name)+".png")),"Original menu screenshot failed");};
@@ -372,6 +493,7 @@ void Desktop::menuRenderTests(const std::filesystem::path&directory){
  check(game.save(saveDir_/"autosave.json",error),"Menu automatic load fixture could not save");
  game.resources[Gold]-=1;auto live=game.toJson();render();
  click({640,191},false);check(menuView_==MenuView::Load&&game.toJson()==live,"Load Game skipped the save selector");
+ check(!saveEntries_.empty()&&saveEntries_[0].scenario=="边境练习图"&&saveEntries_[0].day==1,"Save summary did not read saved scenario and day");
  shot("original-load-selector");
  click({595,206},false);render();click({685,530},false);
  check(scene==Scene::Adventure&&game.toJson()==autoSave,"Load selector did not read the selected automatic save");
@@ -381,7 +503,6 @@ void Desktop::menuRenderTests(const std::filesystem::path&directory){
  mouseX_=mouseY_=-1000;settings_.hdArtwork=true;SDL_SetWindowSize(window_,2560,1920);shot("menu-original-retina");
  SDL_SetWindowSize(window_,1512,982);shot("menu-original-wide");auto layout=displayLayout(1512,982,1512,982,false);check(layout.width==800&&layout.height==600,"Wide menu lost its original aspect ratio");
  SDL_SetWindowSize(window_,800,600);render();key(SDLK_i,KMOD_NONE);check(scene==Scene::Codex,"Codex lost its menu keyboard access");scene=Scene::Menu;render();key(SDLK_h,KMOD_NONE);check(menuView_==MenuView::Scores,"Original H hotkey did not open High Score");key(SDLK_ESCAPE,KMOD_NONE);key(SDLK_c,KMOD_NONE);check(menuView_==MenuView::Credits,"Original C hotkey did not open Credits");key(SDLK_ESCAPE,KMOD_NONE);
- const bool tablet=tabletFrontEnd_;tabletFrontEnd_=false;
  render();click({640,510},false);
  check(!running_&&!sessionActive_,"Desktop Quit did not end the session");running_=true;
  check(game.toJson()==before,"Menu navigation changed game state or RNG");
@@ -394,15 +515,15 @@ void Desktop::menuRenderTests(const std::filesystem::path&directory){
  check(full&&full->w==outputW&&full->h==outputH,"Menu capture is not the full iPad frame");
  auto* pixels=SDL_ConvertSurfaceFormat(full,SDL_PIXELFORMAT_RGBA32,0);SDL_FreeSurface(full);
  check(pixels!=nullptr,"Cannot verify menu pixels");
- auto matteEdge=[&](int x){
-  const auto* p=static_cast<const Uint8*>(pixels->pixels)+(outputH/2)*pixels->pitch+4*x;
+ auto matteEdge=[&](int x,int y){
+  const auto* p=static_cast<const Uint8*>(pixels->pixels)+y*pixels->pitch+4*x;
   return p[0]==39&&p[1]==31&&p[2]==26;
  };
- bool edges=matteEdge(2)&&matteEdge(outputW-3);SDL_FreeSurface(pixels);
- check(edges&&canvas_.w*3==canvas_.h*4,"iPad menu did not retain the 4:3 canvas inside its matte");
+ bool edges=matteEdge(2,outputH/2)&&matteEdge(outputW-3,outputH/2)&&matteEdge(outputW/2,2)&&matteEdge(outputW/2,outputH-3);SDL_FreeSurface(pixels);
+ check(edges&&std::abs(canvas_.w*3-canvas_.h*4)<=4,"iPad menu did not retain the 4:3 canvas inside its matte");
  click({600,80},false);check(scene==Scene::Menu&&menuView_==MenuView::NewGame,"iPad New Game did not open the mode chooser");
  shot("menu-ipad-new-game");
- click({400,280},false);check(scene==Scene::Maps&&mapsFromMenu_,"iPad single-player entry did not open the scenario list");
+ click({630,280},false);check(scene==Scene::Maps&&mapsFromMenu_,"iPad single-player entry did not open the scenario list");
  selectMap(0);render();click({475,560},false);
  check(scene==Scene::Maps&&mapsAdvanced_,"iPad advanced options did not stay in the scenario list");
  key(SDLK_ESCAPE,KMOD_NONE);check(scene==Scene::Maps&&!mapsAdvanced_,"Opening settings did not return to the map list");
@@ -411,7 +532,7 @@ void Desktop::menuRenderTests(const std::filesystem::path&directory){
  key(SDLK_ESCAPE,KMOD_NONE);check(menuView_==MenuView::Main,"iPad mode chooser could not return to the main menu");
  render();click({640,191},false);
  check(menuView_==MenuView::LoadMode,"iPad main-menu load skipped the mode chooser");
- render();click({400,280},false);
+ render();click({630,280},false);
  check(menuView_==MenuView::Load,"iPad single-player load did not show the local saves");
  key(SDLK_ESCAPE,KMOD_NONE);
  check(menuView_==MenuView::LoadMode,"iPad load selector did not return to the mode chooser");
@@ -435,9 +556,10 @@ void Desktop::menuRenderTests(const std::filesystem::path&directory){
   click({455,490},false);
   check(running_&&menuView_==MenuView::ConfirmQuit&&game.toJson()==latest,
         "iPad Quit skipped confirmation or changed progress");
+  check(menuContext_.texture!=nullptr,"Quit lost the current options screen");
   shot("menu-ipad-quit-confirmation");
   click({290,350},false);
-  check(scene==Scene::Options&&sessionActive_,"Cancel Quit did not restore System Options");
+  check(scene==Scene::Options&&sessionActive_&&!menuContext_.texture,"Cancel Quit did not restore System Options");
   render();click({455,490},false);render();
   const auto validSaveDir=saveDir_;saveDir_/="manual.json";
   click({500,350},false);saveDir_=validSaveDir;

@@ -43,6 +43,7 @@ private:
  std::unordered_map<std::string,Image> images_,texts_;Image canvas_,frontFrame_;nlohmann::json manifest_,demo_,hd_,mapArt_,ownerArt_;std::vector<Button> buttons_;std::vector<Step> route_;std::optional<Point> destination_;float camX_=4.5f,camY_=20.5f,zoom_=1;
  bool frontBackdropDrawn_=false;
  bool frontComposited_=false;
+ bool insetFrontEnd()const;
  Image minimapTerrain_;
  std::vector<Uint32> minimapPixels_;
  Point heroDirection_{1,0};
@@ -61,15 +62,25 @@ private:
  bool sessionActive_=false;
  Scene quitReturn_=Scene::Menu;
  MenuView quitReturnMenu_=MenuView::Main;
- struct SaveEntry {std::filesystem::path path;std::string title;std::filesystem::file_time_type modified;};
+ Image menuContext_;
+ void rememberMenuContext();void clearMenuContext();bool drawMenuContext();
+ struct SaveEntry {
+  std::filesystem::path path;
+  std::string title;
+  std::filesystem::file_time_type modified;
+  std::string scenario;
+  int day=0;
+  bool summaryRead=false;
+ };
  std::vector<SaveEntry> saveEntries_;
  int menuSaveChoice_=-1,menuSavePage_=0;
  Scene menuLoadReturn_=Scene::Menu;
  bool loadFromMode_=false,saveOverwrite_=false;
  std::string saveName_,saveComposition_;
  void menuLoad();void openMenuLoad();void openSaveList(bool fromMode=false);void closeMenuLoad();void loadSelectedSave();
+ void selectSaveEntry(int);
  void menuSave();void openMenuSave();void saveNamed();void insertSaveText(const std::string&);void saveManually();
- enum class SaveIcon { Folder, Disk, Back };
+ enum class SaveIcon { Folder, Disk, Back, Map, Trophy, Info, Exit };
  void saveControl(SDL_Rect, const char*, SaveIcon, std::function<void()>, bool enabled=true, const std::string& hint={});
  void loadSave(const std::filesystem::path&,const std::string&);
  int treasureSelection_=-1;

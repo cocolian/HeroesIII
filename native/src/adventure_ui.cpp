@@ -35,6 +35,7 @@ void Desktop::toggleFullscreen(){
 void Desktop::resetRenderTextures(bool all){
  if(canvas_.texture)SDL_DestroyTexture(canvas_.texture);canvas_={};
  if(frontFrame_.texture)SDL_DestroyTexture(frontFrame_.texture);frontFrame_={};
+ clearMenuContext();
  frontComposited_=false;frontBackdropDrawn_=false;
  if(all){
   if(minimapTerrain_.texture)SDL_DestroyTexture(minimapTerrain_.texture);

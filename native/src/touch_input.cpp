@@ -166,14 +166,16 @@ void Desktop::touchEvent(const SDL_TouchFingerEvent& e){
 void Desktop::touchRenderTests(const std::filesystem::path& directory){
  auto check=[](bool ok,const char*message){if(!ok)throw std::runtime_error(message);};
  int oldW=0,oldH=0;SDL_GetWindowSize(window_,&oldW,&oldH);SDL_SetWindowSize(window_,1133,744);
- auto raw=[&](Point p){auto layout=displayLayout(1133,744,1133,744,scene==Scene::Adventure);return Point{int(std::lround(layout.pointX+(p.x+.5)*layout.pointScale)),int(std::lround(layout.pointY+(p.y+.5)*layout.pointScale))};};
+ auto raw=[&](Point p){auto layout=displayLayout(1133,744,1133,744,scene==Scene::Adventure,insetFrontEnd());return Point{int(std::lround(layout.pointX+(p.x+.5)*layout.pointScale)),int(std::lround(layout.pointY+(p.y+.5)*layout.pointScale))};};
  Uint32 time=100;auto finger=[&](Uint32 type,SDL_FingerID id,Point p,int delay=50){SDL_Event e{};e.type=type;e.tfinger.type=type;e.tfinger.fingerId=id;e.tfinger.timestamp=time+=delay;e.tfinger.x=float(p.x)/1133;e.tfinger.y=float(p.y)/744;handleNativeEvent(e);};
  auto tap=[&](Point p,int duration=50){auto r=raw(p);finger(SDL_FINGERDOWN,1,r);finger(SDL_FINGERUP,1,r,duration);};
  const bool tablet=tabletFrontEnd_;tabletFrontEnd_=true;
  game=Game::create();battleMotion_.clear();scene=Scene::Menu;menuView_=MenuView::Main;selectMap(0);
  fixedAnimationTime_=1000;nextStep_=nextAI_=scrollTick_=0;cancelPointer();render();
+ finger(SDL_FINGERDOWN,1,{1050,10});finger(SDL_FINGERUP,1,{1050,10});
+ check(scene==Scene::Menu&&menuView_==MenuView::Main,"A tap in the iPad frame margin activated a menu action");
  tap({600,80});check(scene==Scene::Menu&&menuView_==MenuView::NewGame,"Touch New Game failed");
- render();tap({400,280});check(scene==Scene::Maps,"Touch single-player entry failed");
+ render();tap({630,280});check(scene==Scene::Maps,"Touch single-player entry failed");
  render();tap({630,560});check(scene==Scene::Adventure,"Touch scenario start failed");
  tabletFrontEnd_=tablet;
  camX_=4.5;camY_=20.5;zoom_=1;render();auto tile=mapScreen({7,21});tap(tile);tap(tile);check(marching_&&!route_.empty(),"Touch route selection/second tap did not march");
