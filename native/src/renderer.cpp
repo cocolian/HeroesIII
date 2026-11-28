@@ -1153,8 +1153,12 @@ void Desktop::codexRenderTests(const std::filesystem::path& directory){
  const auto savedSelection=std::array{codexFaction_,codexUnit_,codexHeroGroup_,codexHero_,codexSkill_,codexSpell_};
  const auto state=game.toJson();
  const bool marching=marching_;
- scene=Scene::Adventure;key(SDLK_i,KMOD_NONE);render();
+ scene=Scene::Adventure;
+ const auto adventureTheme=audioTheme();
+ check(adventureTheme.starts_with("terrain."),"Codex test did not start on an adventure map");
+ key(SDLK_i,KMOD_NONE);render();
  check(scene==Scene::Codex&&codexReturn_==Scene::Adventure,"Codex keyboard access failed on Adventure");
+ check(audioTheme()==adventureTheme,"Codex interrupted adventure music");
  click({232,84},false);render();
  check(codexTab_==CodexTab::Heroes&&screenshot(directory/"codex-heroes.png"),"Codex hero tab failed");
  click({65,125},false);render();click({273,537},false);render();
@@ -1167,7 +1171,10 @@ void Desktop::codexRenderTests(const std::filesystem::path& directory){
  check(codexTab_==CodexTab::Spells&&screenshot(directory/"codex-spells.png"),"Codex spell tab failed");
  key(SDLK_ESCAPE,KMOD_NONE);
  check(scene==Scene::Adventure&&game.toJson()==state,"Codex changed the active game");
- scene=Scene::Menu;menuView_=MenuView::Main;key(SDLK_i,KMOD_NONE);render();click({733,35},false);
+ check(audioTheme()==adventureTheme,"Leaving Codex changed adventure music");
+ scene=Scene::Menu;menuView_=MenuView::Main;key(SDLK_i,KMOD_NONE);render();
+ check(scene==Scene::Codex&&audioTheme()=="menu.main","Codex interrupted main menu music");
+ click({733,35},false);
  check(scene==Scene::Menu,"Codex did not return to the main menu");
  scene=savedScene;codexReturn_=savedReturn;menuView_=savedMenu;codexTab_=savedTab;
  codexFaction_=savedSelection[0];codexUnit_=savedSelection[1];codexHeroGroup_=savedSelection[2];

@@ -40,8 +40,9 @@ std::string Desktop::audioTheme()const{
   if(context==Scene::Menu&&menuView_==MenuView::ConfirmQuit)context=menuLoadReturn_;
  }
  if(context==Scene::Options)context=optionsReturn_;
+ if(context==Scene::Codex)context=codexReturn_;
  for(int depth=0;depth<4;depth++){if(context==Scene::Market)context=marketReturn_;else if(context==Scene::Army)context=armyReturn_;else if(context==Scene::Split)context=splitReturn_;else break;}
- if(context==Scene::Menu||context==Scene::Scenario||context==Scene::Help||context==Scene::Codex)return "menu.main";
+ if(context==Scene::Menu||context==Scene::Scenario||context==Scene::Help)return "menu.main";
  if(game.battle||battleMotion_.active())return audio_?audio_->battleTheme():"combat.1";
  if(context==Scene::Outcome)return game.result>0?"report.scenario-win":"report.ultimate-loss";
  if(game.report)return game.result>0?"report.scenario-win":game.result<0?"report.ultimate-loss":game.report->won?"report.win":"report.loss";
