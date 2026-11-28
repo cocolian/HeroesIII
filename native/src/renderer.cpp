@@ -65,7 +65,7 @@ Desktop::Desktop(std::filesystem::path root,bool hidden,std::filesystem::path sa
  showLoading(20);
  if(!hidden)pointerInput_=std::make_unique<NativePointerInput>(window_);
 }
-Desktop::~Desktop(){try{flushAutosave();autosave_.reset();}catch(const std::exception&e){std::cerr<<"Autosave shutdown: "<<e.what()<<'\n';}restoreSystemCursor();pointerInput_.reset();audio_.reset();clearArtworkCache();clearMenuContext();resetBattleTextures();if(canvas_.texture)SDL_DestroyTexture(canvas_.texture);if(frontFrame_.texture)SDL_DestroyTexture(frontFrame_.texture);if(minimapTerrain_.texture)SDL_DestroyTexture(minimapTerrain_.texture);for(auto&[k,i]:images_)if(i.texture)SDL_DestroyTexture(i.texture);for(auto&[k,i]:texts_)if(i.texture)SDL_DestroyTexture(i.texture);for(auto&[n,f]:fonts_)TTF_CloseFont(f);if(renderer_)SDL_DestroyRenderer(renderer_);if(window_)SDL_DestroyWindow(window_);TTF_Quit();IMG_Quit();SDL_Quit();}
+Desktop::~Desktop(){try{flushAutosave();autosave_.reset();}catch(const std::exception&e){std::cerr<<"Autosave shutdown: "<<e.what()<<'\n';}restoreSystemCursor();pointerInput_.reset();audio_.reset();clearArtworkCache();clearMenuContext();clearOptionsBackdrop();resetBattleTextures();if(canvas_.texture)SDL_DestroyTexture(canvas_.texture);if(frontFrame_.texture)SDL_DestroyTexture(frontFrame_.texture);if(minimapTerrain_.texture)SDL_DestroyTexture(minimapTerrain_.texture);for(auto&[k,i]:images_)if(i.texture)SDL_DestroyTexture(i.texture);for(auto&[k,i]:texts_)if(i.texture)SDL_DestroyTexture(i.texture);for(auto&[n,f]:fonts_)TTF_CloseFont(f);if(renderer_)SDL_DestroyRenderer(renderer_);if(window_)SDL_DestroyWindow(window_);TTF_Quit();IMG_Quit();SDL_Quit();}
 std::string Desktop::artworkKey(const std::string&name,bool keyed,ArtworkTint tint){
  constexpr const char* suffix[]={"","#blue","#petrified","#battle-count"};
  return name+(keyed?"#key":"#raw")+suffix[int(tint)];
@@ -315,17 +315,29 @@ std::string Desktop::cost(const Resources&r)const{std::string s;for(int i=0;i<Re
 void Desktop::resourceBar(int y,int width,int left){
  constexpr int height=19,sourceCell=85,sourceHeight=22,edge=2,iconStart=3,iconWidth=24,gap=3;
  constexpr int order[]={Wood,Mercury,Ore,Sulfur,Crystal,Gems,Gold};
- const SDL_Rect crops[]={{375,427,34,40},{18,426,33,40},{214,427,40,40},{180,427,33,40},{263,427,35,40},{298,427,30,40},{336,427,39,40}};
+ constexpr SDL_Rect crops[]={{364,432,30,29},{140,432,32,29},{217,428,32,32},
+  {180,431,32,28},{254,433,32,24},{289,428,32,32},{326,435,32,26}};
+ const bool tabletResources=tabletFrontEnd_&&(scene==Scene::Adventure||scene==Scene::Town);
  for(int column=0;column<ResourceCount;column++){
   const int resource=order[column],x=left+column*width/ResourceCount;
   const int cell=(column+1)*width/ResourceCount-column*width/ResourceCount;
   const std::string amount=std::to_string(game.resources[resource]);
-  int fontSize=10,pixels=0;
+  int fontSize=tabletResources?11:10,pixels=0;
   auto measure=[&]{TTF_SizeUTF8(font(fontSize),amount.c_str(),&pixels,nullptr);return int(std::ceil(pixels/pixelScale_));};
   int amountWidth=measure();
   while(fontSize>7&&iconWidth+gap+amountWidth+2*edge>cell){--fontSize;amountWidth=measure();}
   const int iconX=x+std::max(edge,(cell-iconWidth-gap-amountWidth)/2);
   const int labelX=iconX+iconWidth+gap;
+  if(tabletResources){
+   box({x,y,cell-1,height},{65,44,32,255});
+   box({x+1,y+1,cell-3,height-2},{107,72,47,255});
+   box({x+2,y+2,cell-5,height-4},{47,33,26,255});
+   const auto crop=crops[resource];
+   const int iconHeight=15,drawWidth=(iconHeight*crop.w+crop.h/2)/crop.h;
+   art("original/resources/Resources.png",{iconX+(iconWidth-drawWidth)/2,y+2,drawWidth,iconHeight},crop);
+   centerText(amount,{labelX,y,amountWidth,height},fontSize,{243,222,177,255});
+   continue;
+  }
   // Keep the PCX art at a fixed icon width. Expand or shrink only the
   // blank texture on either side, so the icon and value stay paired.
   auto slice=[&](int target,int count,int source,int sourceWidth){
@@ -509,7 +521,7 @@ void Desktop::render(){animationTime_=fixedAnimationTime_.value_or(SDL_GetTicks6
    SDL_RenderSetClipRect(renderer_,nullptr);
    // The game artwork and controls share the 4:3 canvas. Use a separate
    // warm frame in the unused space on wider screens.
-   SDL_SetRenderDrawColor(renderer_,39,31,26,255);SDL_RenderClear(renderer_);
+   uiSurface({0,0,w,h},UiMaterial::Leather);
    const int border=std::max(1,int(std::lround(layout.pixelScale)));
    box({full.x-border*3,full.y-border*3,full.w+border*6,full.h+border*6},{24,19,16,255});
    box({full.x-border,full.y-border,full.w+border*2,full.h+border*2},{136,106,64,255});

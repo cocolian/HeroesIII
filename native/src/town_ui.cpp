@@ -58,6 +58,14 @@ void Desktop::townScene(){
  SDL_RenderSetClipRect(renderer_,nullptr);
 }
 void Desktop::townFooter(bool hall){
+ if(!hall&&tabletFrontEnd_){
+  resourceBar(579,590,6);
+  const int month=(game.day-1)/28+1,week=((game.day-1)%28)/7+1,day=(game.day-1)%7+1;
+  box({602,579,191,19},{42,28,22,255});
+  outline({602,579,191,19},{134,95,62,255});
+  centerText("月 "+std::to_string(month)+" · 周 "+std::to_string(week)+" · 日 "+std::to_string(day),{602,579,191,19},11);
+  return;
+ }
  originalImage(hall?"kresbar.pcx":"aresbar.pcx",{3,578,hall?738:794,22});
  int cell=hall?79:85;for(int i=0;i<7;i++)text(std::to_string(game.resources[ResourceOrder[i]]),30+cell*i,582,10);
  int month=(game.day-1)/28+1,week=((game.day-1)%28)/7+1,day=(game.day-1)%7+1;
@@ -71,7 +79,15 @@ void Desktop::townArmyRow(bool garrison){
  if(!garrison&&!game.visiting())return;
  const Army&army=garrison?game.town.garrison:game.hero.army;
  for(int slot=0;slot<7;slot++){auto r=armyCell(garrison,slot);const auto&stack=army[slot];
-  if(!stack.empty()){portrait(stack.unit,r);rightText(std::to_string(stack.count),{r.x+1,r.y+48,r.w-3,16},12);}
+  if(tabletFrontEnd_){
+   uiSurface(r,UiMaterial::Recess);
+   if(!stack.empty()){
+    portrait(stack.unit,{r.x+1,r.y+1,r.w-2,r.h-2});
+    box({r.x+1,r.y+r.h-18,r.w-2,17},{25,17,13,221});
+    rightText(std::to_string(stack.count),{r.x+1,r.y+47,r.w-4,17},12);
+   }
+   outline(r,{143,104,68,255});
+  }else if(!stack.empty()){portrait(stack.unit,r);rightText(std::to_string(stack.count),{r.x+1,r.y+48,r.w-3,16},12);}
   if(sourceSlot_==slot&&sourceGarrison_==garrison)outline({r.x-1,r.y-1,r.w+2,r.h+2},{255,241,125,255});
   buttons_.push_back({r,[this,garrison,slot]{
    if(sourceSlot_==slot&&sourceGarrison_==garrison){armyReturn_=Scene::Town;scene=Scene::Army;focus_=-1;return;}
@@ -86,7 +102,16 @@ void Desktop::townDrag(Point p){
 }
 void Desktop::town(){
  std::string townName=Factions[game.town.faction].name+"主城";if(auto*o=game.objectById(game.activeTownId))townName=o->name;
- townScene();originalImage("townscrn.pcx",{0,374,800,226});
+ townScene();
+ if(tabletFrontEnd_){
+  frontBackdropDrawn_=true;
+  uiFrame({0,373,800,227},UiMaterial::Leather);
+  uiFrame({9,381,224,171},UiMaterial::Garnet);
+  uiSurface({239,455,551,24},UiMaterial::Garnet);
+  text("驻军",248,458,11);
+  if(!game.visiting())centerText("无到访部队",{303,484,430,61},13,Muted);
+  uiSurface({8,554,730,20},UiMaterial::Garnet);
+ }else originalImage("townscrn.pcx",{0,374,800,226});
  // Each building receives only the nontransparent pixels of its original TZ
  // mask (or an explicitly recorded sprite-derived fallback), in painting order.
  for(const auto&layer:game.townDef().layers)if(layerVisible(layer)&&!layer.mask.empty()&&!layer.needs.empty()){
@@ -104,16 +129,32 @@ void Desktop::town(){
  buttons_.push_back({{125,410,38,38},[this]{scene=Scene::Build;focus_=-1;},true,{},"打开大厅：查看建筑条件、费用并建设；每天可建设一次"});
  auto units=game.recruitableUnits();for(int tier=0;tier<7;tier++)if(units[tier]>=0){int unit=units[tier];
   SDL_Rect cell{14+54*(tier<4?tier:tier-4),tier<4?458:507,48,48};
+  if(tabletFrontEnd_){uiSurface(cell,UiMaterial::Recess);outline(cell,{143,104,68,255});}
   frame("cprsmall.def",0,Units[unit].portraitFrame,{cell.x+8,cell.y+1,32,32});
   centerText("+"+std::to_string(game.weeklyGrowth(tier)),{cell.x,cell.y+33,48,14},11);
   buttons_.push_back({cell,[this,unit]{openRecruit(unit,Scene::Town);},true,{},"招募"+Units[unit].name+"：查看当前库存、价格与数量"});
  }
- frame("crest58.def",0,1,{241,386,58,64});
+ if(tabletFrontEnd_){
+  const auto* town=game.objectById(game.activeTownId);
+  const auto color=ownerColor(town?town->owner:0);
+  const SDL_Rect badge{241,386,58,64};
+  uiSurface(badge,UiMaterial::Recess);
+  outline(badge,{143,104,68,255});
+  box({254,396,32,4},{199,161,104,255});
+  const SDL_Vertex flag[]={
+   {{256,400},color,{}},{{284,400},color,{}},{{284,427},color,{}},{{270,439},color,{}},{{256,427},color,{}}
+  };
+  constexpr int triangles[]={0,1,2,0,2,4,4,2,3};
+  SDL_RenderGeometry(renderer_,nullptr,flag,5,triangles,9);
+ }else frame("crest58.def",0,1,{241,386,58,64});
  if(game.visiting())heroPortrait(game.hero,{241,484,58,64});
  townArmyRow(true);townArmyRow(false);
+ if(tabletFrontEnd_&&game.visiting())text("到访",248,550,10);
  if(game.constructionState(GrailBuilding)==BuildState::Ready)button({80,388,146,22},"建造圣杯",[this]{say(game.build(GrailBuilding));persist();});
  frame("itpa.def",0,2+game.town.faction*2+(fortLevel==3?18:0),{745,441,48,32});
- buttons_.push_back({{744,543,54,29},[this]{scene=Scene::Adventure;sourceSlot_=-1;},true,{},"离开城镇，返回冒险地图（Esc）"});
+ if(tabletFrontEnd_)uiControl({744,543,54,29},"离开",[this]{scene=Scene::Adventure;sourceSlot_=-1;},
+                               UiMaterial::Brass,true,"离开城镇，返回冒险地图（Esc）");
+ else buttons_.push_back({{744,543,54,29},[this]{scene=Scene::Adventure;sourceSlot_=-1;},true,{},"离开城镇，返回冒险地图（Esc）"});
  std::string status=toastUntil_>SDL_GetTicks64()?toast_:townName;
  int hovered=townLayerAt({mouseX_,mouseY_});if(hovered>=0&&!game.townDef().layers[hovered].needs.empty())status=game.townDef().buildings[game.townDef().layers[hovered].needs.front()].name;
  centerText(status,{8,554,733,20},11);townFooter();townDrag({mouseX_,mouseY_});
@@ -133,8 +174,13 @@ void Desktop::townBuilding(int id){
 }
 void Desktop::buildingPopup(int id,Scene back){selectedBuilding_=id;buildingReturn_=back;focus_=-1;scene=Scene::BuildConfirm;}
 void Desktop::build(){
- const auto&town=game.townDef();bool original=originalImage(town.hallBackground,{0,0,800,600});
- if(!original){
+ const auto&town=game.townDef();
+ if(tabletFrontEnd_){
+  frontBackdropDrawn_=true;
+  uiFrame({0,0,800,600},UiMaterial::Leather);
+  uiSurface({7,4,786,24},UiMaterial::Garnet);
+  uiSurface({8,549,784,27},UiMaterial::Garnet);
+ }else if(!originalImage(town.hallBackground,{0,0,800,600})){
   // Six faction hall backgrounds are absent from the demo. Keep that gap in
   // town-interface.json, using only a neutral wood strip as a temporary skin.
   originalImage("tpthbkcs.pcx",{0,0,800,600});
@@ -145,10 +191,16 @@ void Desktop::build(){
   int columns=int(town.hallSlots[row].size()),start=400-(columns-1)*97-76;
   for(int column=0;column<columns;column++){int id=game.hallBuilding(row,column);if(id<0)continue;
    int x=start+column*194,y=35+row*104;auto state=game.constructionState(id);bool owned=state==BuildState::Owned;
+   if(tabletFrontEnd_)uiFrame({x,y,152,91},UiMaterial::Recess);
    frame(town.hallIcons,0,game.hallIcon(id),{x+1,y+1,150,70});
    int bar=owned?0:state==BuildState::Ready?1:state==BuildState::AlreadyBuiltToday||state==BuildState::Unavailable||state==BuildState::Unsupported?3:2;
-   frame("tpthbar.def",0,bar,{x,y+73,152,18});
-   centerText(town.buildings[id].name,{x+1,y+73,150,18},11);
+   if(tabletFrontEnd_){
+    uiSurface({x+1,y+73,150,17},bar==1?UiMaterial::Brass:bar==2?UiMaterial::Garnet:UiMaterial::Leather);
+    centerText(town.buildings[id].name,{x+1,y+73,150,17},11,bar==1?SDL_Color{48,32,20,255}:GoldColor);
+   }else{
+    frame("tpthbar.def",0,bar,{x,y+73,152,18});
+    centerText(town.buildings[id].name,{x+1,y+73,150,18},11);
+   }
    if(owned)frame("tpthchk.def",0,0,{x+133,y+54,16,16});
    else if(bar==2)frame("tpthchk.def",0,1,{x+133,y+54,16,16});
    buttons_.push_back({{x,y,152,91},[this,id]{buildingPopup(id,Scene::Build);},true,{},town.buildings[id].name+"：查看前置条件、费用与建造说明"});
@@ -157,14 +209,22 @@ void Desktop::build(){
  std::string status=game.town.builtDay==game.day?"今天已经建造过建筑。":"每天可以建造一座建筑。";
  for(const auto&b:buttons_)if(b.contains({mouseX_,mouseY_})){int row=(b.rect.y-35)/104;int column=(b.rect.x-(400-(int(town.hallSlots[row].size())-1)*97-76))/194;int id=game.hallBuilding(row,column);status=town.buildings[id].name+"："+buildMessage(game.constructionState(id));break;}
  centerText(status,{8,555,733,20},11);townFooter(true);
- originalButton({746,562,52,36},"hsbtns.def",0,[this]{scene=Scene::Town;focus_=-1;});
+ if(tabletFrontEnd_)uiControl({746,562,52,36},"返回",[this]{scene=Scene::Town;focus_=-1;},UiMaterial::Brass);
+ else originalButton({746,562,52,36},"hsbtns.def",0,[this]{scene=Scene::Town;focus_=-1;});
 }
 void Desktop::buildConfirm(){
  int savedX=mouseX_,savedY=mouseY_;mouseX_=mouseY_=-1000;
  if(buildingReturn_==Scene::Build)build();else town();mouseX_=savedX;mouseY_=savedY;buttons_.clear();
  if(selectedBuilding_<0||selectedBuilding_>=BuildingCount){scene=buildingReturn_;return;}
  const auto&building=game.townDef().buildings[selectedBuilding_];auto state=game.constructionState(selectedBuilding_);
- originalImage("tpubuild.pcx",{BuildX,BuildY,395,521});
+ if(tabletFrontEnd_){
+  box({0,0,800,600},{11,8,5,110});
+  uiFrame({BuildX,BuildY,395,521},UiMaterial::Leather);
+  uiSurface({BuildX+7,BuildY+7,381,36},UiMaterial::Garnet);
+  box({BuildX+39,BuildY+132,316,1},{150,109,68,255});
+  box({BuildX+39,BuildY+283,316,1},{150,109,68,255});
+  uiSurface({BuildX+8,BuildY+490,379,24},UiMaterial::Garnet);
+ }else originalImage("tpubuild.pcx",{BuildX,BuildY,395,521});
  centerText(building.name,{BuildX+12,BuildY+9,371,32},19,GoldColor);
  frame(game.townDef().hallIcons,0,game.hallIcon(selectedBuilding_),{BuildX+123,BuildY+49,150,70});
  text(building.description,BuildX+41,BuildY+144,13,GoldColor,312);

@@ -5,14 +5,16 @@
 
 namespace h3 {
 namespace {
-constexpr SDL_Color Panel{42,33,28,255};
-constexpr SDL_Color Inset{30,24,23,255};
-constexpr SDL_Color Edge{117,86,60,255};
-constexpr SDL_Color GoldColor{236,209,146,255};
-constexpr SDL_Color Muted{190,171,145,255};
-constexpr SDL_Color Acting{125,218,200,255};
-constexpr SDL_Color Friendly{52,78,106,255};
-constexpr SDL_Color Hostile{112,60,51,255};
+constexpr SDL_Color Panel{67,46,35,255};
+constexpr SDL_Color Inset{36,27,23,255};
+constexpr SDL_Color Row{46,33,27,255};
+constexpr SDL_Color Edge{114,83,56,255};
+constexpr SDL_Color Brass{187,147,88,255};
+constexpr SDL_Color GoldColor{243,222,177,255};
+constexpr SDL_Color Muted{204,181,150,255};
+constexpr SDL_Color Acting{151,212,193,255};
+constexpr SDL_Color Friendly{53,73,75,255};
+constexpr SDL_Color Hostile{101,53,44,255};
 
 enum class TurnKind { Main, Morale, Wait, Deployment };
 
@@ -77,8 +79,12 @@ const char* turnLabel(TurnKind kind){
 }
 
 void Desktop::battleTurnOrder(const Battle& battle,SDL_Rect area){
- box(area,Panel);
+ uiSurface(area,UiMaterial::Leather);
  outline(area,Edge);
+ const SDL_Rect track{area.x+4,area.y+4,area.w-8,area.h-8};
+ box(track,Inset);
+ outline(track,{82,58,42,255});
+ box({track.x,track.y+track.h-2,track.w,1},Edge);
  const bool busy=battleMotion_.active();
  const int activeId=actingStack(battle);
  if(inspectedBattleStack_>=0&&!livingStack(battle,inspectedBattleStack_))inspectedBattleStack_=-1;
@@ -86,10 +92,11 @@ void Desktop::battleTurnOrder(const Battle& battle,SDL_Rect area){
 
  constexpr int headerWidth=94,padding=7,cardGap=5,cardSlot=61;
  const SDL_Rect header{area.x+padding,area.y+padding,headerWidth-padding-3,area.h-2*padding};
- box(header,Inset);
+ box(header,Row);
  outline(header,Edge);
+ box({header.x+10,header.y+31,header.w-20,1},Edge);
  centerText(battle.tacticsTeam>=0?"战术准备":"第 "+std::to_string(battle.round)+" 轮",
-            {header.x,header.y+3,header.w,28},15,GoldColor);
+            {header.x,header.y+3,header.w,27},16,GoldColor);
  centerText(busy?"动作播放中":battle.tacticsTeam>=0?"调整阵形":battle.moralePhase?"士气行动":battle.waitPhase?"等待阶段":"行动顺序",
             {header.x,header.y+33,header.w,22},10,Muted);
 
@@ -103,21 +110,22 @@ void Desktop::battleTurnOrder(const Battle& battle,SDL_Rect area){
   const bool current=stack.id==activeId;
   const bool inspected=stack.id==inspectedBattleStack_;
   const SDL_Rect card{first+i*cardSlot,area.y+padding,cardSlot-cardGap,area.h-2*padding};
-  box(card,Inset);
   const SDL_Color tint=stack.team==0?Friendly:Hostile;
-  const int portraitHeight=card.h-18;
+  box(card,Row);
+  const int portraitHeight=card.h-11;
   const int portraitWidth=portraitHeight*58/64;
   portrait(stack.unit,{card.x+(card.w-portraitWidth)/2,card.y+1,portraitWidth,portraitHeight},stack.origin==StackOrigin::Clone);
   const SDL_Rect quantity{card.x+1,card.y+card.h-16,card.w-2,15};
   box(quantity,tint);
-  outline(card,current?Acting:inspected?GoldColor:Edge);
-  if(current)box({card.x+1,card.y+1,card.w-2,2},Acting);
+  box({quantity.x,quantity.y,quantity.w,1},current?Acting:Edge);
+  outline(card,current?Acting:inspected?GoldColor:Brass);
+  if(current||inspected)box({card.x+1,card.y+1,card.w-2,2},current?Acting:GoldColor);
   if(current||entry.kind==TurnKind::Wait||entry.kind==TurnKind::Morale){
    const SDL_Rect state{card.x+2,card.y+4,22,13};
    box(state,Panel);
    centerText(current?"当前":turnLabel(entry.kind),state,9,current?Acting:GoldColor);
   }
-  centerText(std::to_string(stack.count),quantity,10);
+  centerText(std::to_string(stack.count),quantity,11,GoldColor);
   button(card,"",[this,id=stack.id]{inspectedBattleStack_=id;},!busy,true,
          "查看"+Units[stack.unit].name+" · 数量 "+std::to_string(stack.count)+(stack.team==0?" · 己方":" · 敌方")+
          " · "+turnLabel(entry.kind)+(current?" · 当前部队":""));
@@ -129,7 +137,7 @@ void Desktop::battleTurnOrder(const Battle& battle,SDL_Rect area){
 }
 
 void Desktop::battleInspector(const Battle& battle,const CombatStack* hovered,SDL_Rect area){
- box(area,Panel);
+ uiSurface(area,UiMaterial::Leather);
  outline(area,Edge);
  constexpr int padding=5;
  const int x=area.x+padding,width=area.w-2*padding;
@@ -148,45 +156,57 @@ void Desktop::battleInspector(const Battle& battle,const CombatStack* hovered,SD
   while(size>9&&TTF_SizeUTF8(font(size),name.c_str(),&pixels,nullptr)==0&&pixels>width*pixelScale_)--size;
   centerRow(name,height,size,color);
  };
+ bool shaded=false;
  auto stat=[&](const char* label,const std::string& value){
-  text(label,x,y+1,10,Muted);
-  rightText(value,{x,y,width,16},10,GoldColor);
+  if(shaded)box({x,y,width,16},Row);
+  shaded=!shaded;
+  text(label,x+3,y+1,10,Muted);
+  rightText(value,{x+3,y,width-6,16},11,GoldColor);
   y+=16;
  };
- auto divider=[&]{
-  y+=6;
-  box({x,y,width,1},Edge);
-  y+=5;
+ auto block=[&](SDL_Rect bounds){
+  box(bounds,Inset);
+  outline(bounds,Edge);
+  box({bounds.x+1,bounds.y+1,bounds.w-2,1},Brass);
  };
 
- centerRow("指挥英雄",22,12,GoldColor);
- constexpr int HeroWidth=54;
- const SDL_Rect heroArea{x+(width-HeroWidth)/2,y,HeroWidth,60};
+ constexpr int heroHeight=245;
+ block({x-2,y,width+4,heroHeight});
+ const int unitTop=y+heroHeight+7;
+ box({x,y+2,width,17},Row);
+ centerRow("指挥英雄",21,11,GoldColor);
+ constexpr int HeroWidth=57;
+ const SDL_Rect heroArea{x+(width-HeroWidth)/2,y,HeroWidth,63};
  heroPortrait(game.hero,heroArea);
+ outline(heroArea,Brass);
  y+=heroArea.h+2;
- nameRow(shownHeroName(game.hero),23,12,GoldColor);
+ nameRow(shownHeroName(game.hero),22,13,GoldColor);
  stat("攻击",std::to_string(game.primarySkill(0)));
  stat("防御",std::to_string(game.primarySkill(1)));
  stat("力量",std::to_string(game.primarySkill(2)));
  stat("知识",std::to_string(game.primarySkill(3)));
  stat("士气",std::to_string(game.armyMorale()));
  stat("幸运",std::to_string(game.armyLuck()));
- centerRow("魔法值",19,10,Muted);
- centerRow(std::to_string(game.hero.mana)+" / "+std::to_string(game.maxMana()),19,11,GoldColor);
- divider();
+ box({x+5,y+1,width-10,1},Edge);
+ centerRow("魔法值",18,10,Muted);
+ centerRow(std::to_string(game.hero.mana)+" / "+std::to_string(game.maxMana()),16,12,GoldColor);
 
+ y=unitTop;
+ block({x-2,y,width+4,area.y+area.h-y-padding});
+ y+=2;
  const auto* stack=hovered?livingStack(battle,hovered->id):nullptr;
  if(!stack)stack=livingStack(battle,inspectedBattleStack_);
  if(!stack)stack=livingStack(battle,actingStack(battle));
  if(stack){
   const auto& unit=Units[stack->unit];
   const SDL_Color team=stack->team==0?Friendly:Hostile;
-  box({x,y,width,20},team);
-  centerRow(stack->team==0?"己方部队":"敌方部队",20,11,GoldColor);
-  constexpr int PortraitWidth=45;
-  portrait(stack->unit,{x+(width-PortraitWidth)/2,y+3,PortraitWidth,50},stack->origin==StackOrigin::Clone);
-  y+=54;
-  nameRow(unit.name,21,12,GoldColor);
+  box({x,y,width,19},team);
+  centerRow(stack->team==0?"己方部队":"敌方部队",19,11,GoldColor);
+  const SDL_Rect unitArea{x+(width-49)/2,y+4,49,54};
+  portrait(stack->unit,unitArea,stack->origin==StackOrigin::Clone);
+  outline(unitArea,Brass);
+  y+=unitArea.h+5;
+  nameRow(unit.name,21,13,GoldColor);
   stat("数量",std::to_string(stack->count));
   stat("攻击",std::to_string(game.battle?game.attackSkill(*stack,game.canShoot(*stack)):unit.attack));
   stat("防御",std::to_string(game.battle?game.defense(*stack):unit.defense));
@@ -196,16 +216,24 @@ void Desktop::battleInspector(const Battle& battle,const CombatStack* hovered,SD
   stat("幸运",std::to_string(game.luck(*stack)));
   if(unit.shots>0)stat("弹药",std::to_string(stack->shots));
 
-  divider();
-  centerRow("部队生命",18,10,Muted);
-  centerRow(std::to_string(stack->hp),18,11,GoldColor);
+  y+=5;
+  box({x+5,y,width-10,1},Edge);
+  centerRow("部队生命",16,10,Muted);
+  centerRow(std::to_string(stack->hp),17,12,GoldColor);
   const auto maximum=int64_t(stack->initialCount)*game.stackHealth(*stack);
-  const int fill=maximum>0?int(std::clamp<int64_t>(stack->hp,0,maximum)*width/maximum):0;
-  box({x,y,width,4},Inset);
-  if(fill>0)box({x,y,fill,4},{95,159,108,255});
-  y+=8;
+  const int innerWidth=width-8;
+  const int fill=maximum>0?int(std::clamp<int64_t>(stack->hp,0,maximum)*innerWidth/maximum):0;
+  const SDL_Color health=stack->hp*4LL<=maximum?SDL_Color{199,105,76,255}:
+                         stack->hp*2LL<=maximum?SDL_Color{207,156,88,255}:Acting;
+  box({x+3,y,width-6,6},Row);
+  outline({x+3,y,width-6,6},Edge);
+  if(fill>0)box({x+4,y+1,fill,4},health);
+  y+=11;
   for(int i=0;i<SpellCount&&y+17<=area.y+area.h-padding;++i)
-   if(stack->effects[i]>0)nameRow(Spells[i].name,17,10,Muted);
+   if(stack->effects[i]>0){
+    box({x,y,width,16},Row);
+    nameRow(Spells[i].name,17,10,Muted);
+   }
  }else centerRow("无行动部队",25,11,Muted);
  SDL_RenderSetClipRect(renderer_,clipped?&previousClip:nullptr);
 }
