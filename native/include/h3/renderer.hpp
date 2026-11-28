@@ -14,7 +14,7 @@
 #include <unordered_map>
 
 namespace h3 {
-enum class Scene {Menu,Adventure,Town,Build,Recruit,Army,Split,Hero,Spells,Battle,Level,Report,Help,Codex,Scenario,University,MageGuild,Market,BuildConfirm,Fort,Options,Outcome,Visit,Puzzle,Maps,Tavern,Journal,Meeting,Neutral,TownService,Overview,BattleExit,Necromancy,PortalChoice,WorldSurvey,Combination,Loading,Treasure};
+enum class Scene {Menu,Adventure,Town,Build,Recruit,Army,Split,Hero,Spells,Battle,Level,Report,Help,Codex,Scenario,University,MageGuild,Market,BuildConfirm,Fort,Options,Outcome,Visit,Puzzle,Maps,Tavern,Journal,Meeting,Neutral,TownService,Overview,BattleExit,Necromancy,PortalChoice,WorldSurvey,Combination,Loading,Treasure,Pandora};
 struct Button {
  SDL_Rect rect;std::function<void()> action;bool enabled=true;std::function<bool(Point)> hit;std::string hint;
  Button(SDL_Rect bounds,std::function<void()> callback,bool active=true,std::function<bool(Point)> shape={},std::string description={}):rect(bounds),action(std::move(callback)),enabled(active),hit(std::move(shape)),hint(std::move(description)){}
@@ -23,7 +23,7 @@ struct Button {
 struct Image {SDL_Texture* texture=nullptr;int w=0,h=0;};
 class Desktop {
 public:
- explicit Desktop(std::filesystem::path root,bool hidden=false,std::filesystem::path saveDirectory={},std::filesystem::path inputTrace={},bool startFullscreen=false);~Desktop();int run();void render();bool screenshot(const std::filesystem::path&);void renderTests(const std::filesystem::path&);void graphicsPreview(const std::filesystem::path&,bool townArtOnly=false);void treasureDialog();void displayPreview(const std::filesystem::path&);void interactionPreview(const std::filesystem::path&);void runtimePreview(const std::filesystem::path&);void siegePreview(const std::filesystem::path&,const std::filesystem::path&);void kingdomPreview(const std::filesystem::path&,const std::filesystem::path&);void scenarioPreview(const std::filesystem::path&);void pointerPreview(const std::filesystem::path&);
+ explicit Desktop(std::filesystem::path root,bool hidden=false,std::filesystem::path saveDirectory={},std::filesystem::path inputTrace={},bool startFullscreen=false);~Desktop();int run();void render();bool screenshot(const std::filesystem::path&);void renderTests(const std::filesystem::path&);void graphicsPreview(const std::filesystem::path&,bool townArtOnly=false);void treasureDialog();void pandoraDialog();void answerPandora(bool);void displayPreview(const std::filesystem::path&);void interactionPreview(const std::filesystem::path&);void runtimePreview(const std::filesystem::path&);void siegePreview(const std::filesystem::path&,const std::filesystem::path&);void kingdomPreview(const std::filesystem::path&,const std::filesystem::path&);void scenarioPreview(const std::filesystem::path&);void pointerPreview(const std::filesystem::path&);
  void sitePreview(const std::filesystem::path&,const std::filesystem::path&);
  void mapServicesPreview(const std::filesystem::path&,const std::filesystem::path&);void thievesGuildDialog();
  bool locationDialog();void completionPreview(const std::filesystem::path&);void combinationDialog();bool artifactContext(Point);void specialtyPreview(const std::filesystem::path&);int combinationId_=-1;bool combinationDisassemble_=false,pendingCreature_=false;void locationPreview(const std::filesystem::path&,const std::filesystem::path&);
@@ -40,7 +40,9 @@ public:
  Game game=Game::create();Scene scene=Scene::Menu;
 private:
  std::filesystem::path root_,saveDir_,inputTrace_;SDL_Window* window_=nullptr;SDL_Renderer* renderer_=nullptr;std::map<int,TTF_Font*> fonts_;std::string fontPath_,titleFontPath_;double pixelScale_=1;
- std::unordered_map<std::string,Image> images_,texts_;Image canvas_;nlohmann::json manifest_,demo_,hd_,mapArt_,ownerArt_;std::vector<Button> buttons_;std::vector<Step> route_;std::optional<Point> destination_;float camX_=4.5f,camY_=20.5f,zoom_=1;
+ std::unordered_map<std::string,Image> images_,texts_;Image canvas_,frontFrame_;nlohmann::json manifest_,demo_,hd_,mapArt_,ownerArt_;std::vector<Button> buttons_;std::vector<Step> route_;std::optional<Point> destination_;float camX_=4.5f,camY_=20.5f,zoom_=1;
+ SDL_Texture* frontBackground_=nullptr;SDL_FRect frontCover_{};DisplayLayout frontLayout_;
+ int frontOutputWidth_=0,frontOutputHeight_=0;bool frontComposited_=false;
  Image minimapTerrain_;
  std::vector<Uint32> minimapPixels_;
  Point heroDirection_{1,0};
@@ -55,11 +57,15 @@ private:
  struct ArtMesh {std::string file;std::vector<SDL_Vertex> vertices;std::vector<int> indices;};std::unordered_map<std::string,std::vector<ArtMesh>> redrawnMeshes_;
  uint64_t animationTime_=0;std::optional<uint64_t> fixedAnimationTime_;bool autoCombat_=false;BattleMotion battleMotion_;
  std::unique_ptr<AudioEngine> audio_;ClientSettings settings_;Scene optionsReturn_=Scene::Menu;int optionsDragging_=-1;uint64_t scrollTick_=0;std::optional<Point> nativePointer_;
- enum class MenuView {Main,Scores,Credits,Load};MenuView menuView_=MenuView::Main;
+ enum class MenuView {Main,Scores,Credits,Load,Quit};MenuView menuView_=MenuView::Main;
  int menuSaveChoice_=0;bool menuSaveExists(int slot)const;void menuLoad();void openMenuLoad();
  int treasureSelection_=-1;
  int loadingSteps_=0;void loading();void showLoading(int completed);
  bool frontEndImage(const std::string& filename,SDL_Rect rectangle);
+ bool frontEndBackdrop(const std::string& filename);
+ std::string frontEndPath(const std::string& filename)const;
+ void requestQuit();void cancelQuit();void openNewGame();
+ bool tabletFrontEnd_=false,mapsFromMenu_=false,scenarioFromMaps_=false;
  nlohmann::json mapLibrary_;bool scenarioVideoPreset_=false;int selectedMap_=0,mapPage_=0,mapLevel_=0,scenarioHero_=-1,scenarioDifficulty_=1;
  struct ScenarioOpening { Hero hero; int generatedFaction=-1; };
  std::optional<ScenarioOpening> openingPreview_;

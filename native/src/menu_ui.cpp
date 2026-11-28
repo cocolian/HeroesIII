@@ -15,18 +15,39 @@ constexpr MenuItem Items[]={
  {"mmenuqt.def",{587,459,114,102},29},
 };
 }
-bool Desktop::frontEndImage(const std::string& filename,SDL_Rect rectangle){
+std::string Desktop::frontEndPath(const std::string& filename)const{
  // A personal device build may bundle a few licensed images locally. The
  // public source and ordinary builds keep the previous stand-alone fallback.
  for(const auto* directory:{"LicensedUI/","gog/.reference-ui/complete/"}){
   const auto local=directory+filename+".png";
-  if(std::filesystem::is_regular_file(root_/local)&&art(local,rectangle,{},false))return true;
+  if(std::filesystem::is_regular_file(root_/local))return local;
  }
- if(filename=="gamselbk")return art("assets/demo/ui/sod-mainmenu.png",rectangle,{},false);
- return originalImage(filename+".pcx",rectangle);
+ if(filename=="gamselbk")return "assets/demo/ui/sod-mainmenu.png";
+ if(!demo_.contains("pcx"))return {};
+ const auto& catalog=demo_["pcx"];
+ auto at=catalog.find(filename+".pcx");
+ return at==catalog.end()?std::string{}:(*at)["file"].get<std::string>();
+}
+bool Desktop::frontEndImage(const std::string& filename,SDL_Rect rectangle){
+ auto path=frontEndPath(filename);
+ return !path.empty()&&art(path,rectangle,{},false);
+}
+bool Desktop::frontEndBackdrop(const std::string& filename){
+ if(scene!=Scene::Menu&&scene!=Scene::Loading&&scene!=Scene::Scenario&&scene!=Scene::Maps)
+  return frontEndImage(filename,{0,0,800,600});
+ auto path=frontEndPath(filename);if(path.empty())return false;
+ auto& plate=image(path,false);if(!plate.texture||plate.w<=0||plate.h<=0||frontLayout_.pixelScale<=0)return false;
+ const float scale=std::max(float(frontOutputWidth_)/plate.w,float(frontOutputHeight_)/plate.h);
+ const float w=scale*plate.w,h=scale*plate.h;
+ frontCover_={(frontOutputWidth_-w)*.5f,0,w,h};
+ const auto scaleCanvas=float(frontLayout_.pixelScale);
+ SDL_FRect inner{(frontCover_.x-frontLayout_.pixelX)/scaleCanvas,
+                 (frontCover_.y-frontLayout_.pixelY)/scaleCanvas,w/scaleCanvas,h/scaleCanvas};
+ if(SDL_RenderCopyF(renderer_,plate.texture,nullptr,&inner)!=0)return false;
+ frontBackground_=plate.texture;return true;
 }
 void Desktop::loading(){
- if(!frontEndImage("loadbar",{0,0,800,600})){
+ if(!frontEndBackdrop("loadbar")){
   panel({0,0,800,600});centerText("正在加载…",{230,263,340,55},22);
  }
  for(int i=0;i<std::clamp(loadingSteps_,0,20);++i)
@@ -89,7 +110,14 @@ void Desktop::menuLoad(){
                 menuSaveExists(menuSaveChoice_),-1,"读取选中的存档（Enter）");
 }
 void Desktop::menu(){
- frontEndImage("gamselbk",{0,0,800,600});
+ frontEndBackdrop("gamselbk");
+ if(menuView_==MenuView::Quit){
+  panel({156,228,488,191});
+  centerText("退出游戏",{178,242,444,46},24);
+  centerText("已停止行军。请从屏幕底边向上滑回主屏幕。",{176,302,448,34},15);
+  button({313,357,174,39},"返回主菜单",[this]{cancelQuit();});
+  return;
+ }
  if(menuView_==MenuView::Load){menuLoad();return;}
  if(menuView_!=MenuView::Main){
   constexpr SDL_Color Gold{236,213,130,255},Muted{189,171,135,255};
@@ -104,17 +132,31 @@ void Desktop::menu(){
   }
   originalButton({610,452,64,32},"iokay.def",0,[this]{menuView_=MenuView::Main;focus_=-1;});return;
  }
- menuButton(Items[0].rect,Items[0].asset,[this]{scene=Scene::Scenario;focus_=-1;});
+ menuButton(Items[0].rect,Items[0].asset,[this]{openNewGame();});
  menuButton(Items[1].rect,Items[1].asset,[this]{openMenuLoad();});
  menuButton(Items[2].rect,Items[2].asset,[this]{menuView_=MenuView::Scores;focus_=-1;});
  menuButton(Items[3].rect,Items[3].asset,[this]{menuView_=MenuView::Credits;focus_=-1;});
- menuButton(Items[4].rect,Items[4].asset,[this]{
+ menuButton(Items[4].rect,Items[4].asset,[this]{requestQuit();});
+}
+void Desktop::requestQuit(){
+ marching_=false;cancelPointer();flushAutosave();
+ if(!tabletFrontEnd_){running_=false;return;}
 #ifdef __IPHONEOS__
-  say("请使用系统手势返回主屏幕。");
-#else
-  running_=false;
+ SDL_SetHint(SDL_HINT_IOS_HIDE_HOME_INDICATOR,"0");
 #endif
- });
+ scene=Scene::Menu;menuView_=MenuView::Quit;focus_=-1;
+}
+void Desktop::cancelQuit(){
+#ifdef __IPHONEOS__
+ SDL_SetHint(SDL_HINT_IOS_HIDE_HOME_INDICATOR,"2");
+#endif
+ menuView_=MenuView::Main;focus_=-1;
+}
+void Desktop::openNewGame(){
+ mapsFromMenu_=tabletFrontEnd_;
+ scenarioFromMaps_=false;
+ scene=mapsFromMenu_?Scene::Maps:Scene::Scenario;
+ mapPage_=selectedMap_/6;focus_=-1;
 }
 void Desktop::menuRenderTests(const std::filesystem::path&directory){
  auto check=[](bool ok,const char*message){if(!ok)throw std::runtime_error(message);};
@@ -146,11 +188,38 @@ void Desktop::menuRenderTests(const std::filesystem::path&directory){
  mouseX_=mouseY_=-1000;settings_.hdArtwork=true;SDL_SetWindowSize(window_,2560,1920);shot("menu-original-retina");
  SDL_SetWindowSize(window_,1512,982);shot("menu-original-wide");auto layout=displayLayout(1512,982,1512,982,false);check(layout.width==800&&layout.height==600,"Wide menu lost its original aspect ratio");
  SDL_SetWindowSize(window_,800,600);render();key(SDLK_i,KMOD_NONE);check(scene==Scene::Codex,"Codex lost its menu keyboard access");scene=Scene::Menu;render();key(SDLK_h,KMOD_NONE);check(menuView_==MenuView::Scores,"Original H hotkey did not open High Score");key(SDLK_ESCAPE,KMOD_NONE);key(SDLK_c,KMOD_NONE);check(menuView_==MenuView::Credits,"Original C hotkey did not open Credits");key(SDLK_ESCAPE,KMOD_NONE);
+ const bool tablet=tabletFrontEnd_;tabletFrontEnd_=false;
  render();click({640,510},false);
-#ifndef __IPHONEOS__
  check(!running_,"Original Quit did not exit");running_=true;
-#endif
  check(game.toJson()==before,"Menu navigation changed game state or RNG");
+ tabletFrontEnd_=true;SDL_SetWindowSize(window_,1133,744);
+ scene=Scene::Menu;menuView_=MenuView::Main;shot("menu-ipad-fullbleed");
+ int outputW=0,outputH=0;SDL_GetRendererOutputSize(renderer_,&outputW,&outputH);
+ check(frontComposited_&&frontFrame_.w==outputW&&frontFrame_.h==outputH,
+       "iPad menu retained a letterboxed output");
+ auto* full=IMG_Load((directory/"menu-ipad-fullbleed.png").string().c_str());
+ check(full&&full->w==outputW&&full->h==outputH,"Menu capture is not the full iPad frame");
+ auto* pixels=SDL_ConvertSurfaceFormat(full,SDL_PIXELFORMAT_RGBA32,0);SDL_FreeSurface(full);
+ check(pixels!=nullptr,"Cannot verify menu pixels");
+ auto colorfulEdge=[&](int x){
+  for(int y=outputH/10;y<outputH;y+=std::max(1,outputH/10)){
+   const auto* p=static_cast<const Uint8*>(pixels->pixels)+y*pixels->pitch+4*x;
+   if(int(p[0])+p[1]+p[2]>18)return true;
+  }
+  return false;
+ };
+ bool edges=colorfulEdge(2)&&colorfulEdge(outputW-3);SDL_FreeSurface(pixels);
+ check(edges,"iPad menu has black bands at screen edges");
+ click({600,80},false);check(scene==Scene::Maps&&mapsFromMenu_,"iPad New Game did not open the map list directly");
+ selectMap(0);render();click({475,560},false);
+ check(scene==Scene::Scenario&&scenarioFromMaps_,"iPad map list lost optional opening settings");
+ key(SDLK_ESCAPE,KMOD_NONE);check(scene==Scene::Maps,"Opening settings did not return to the map list");
+ key(SDLK_ESCAPE,KMOD_NONE);check(scene==Scene::Menu&&!mapsFromMenu_,"iPad map list could not return to the menu");
+ render();marching_=true;click({640,510},false);
+ check(running_&&!marching_&&menuView_==MenuView::Quit&&game.toJson()==before,
+       "iPad Quit failed to pause safely");
+ shot("menu-ipad-quit");key(SDLK_ESCAPE,KMOD_NONE);check(menuView_==MenuView::Main,"iPad exit screen could not return to the menu");
+ tabletFrontEnd_=tablet;scenarioFromMaps_=false;
  std::ofstream(directory/"menu-audit.json")<<nlohmann::json{{"entries",{"New Game","Load Game","High Score","Credits","Quit"}},{"originalDEFAssets",true},{"localization","original English demo sprites"},{"normalHoverPressedStates",true},{"nativePressRelease",true},{"transparentCornersExcluded",true},{"dragOffCancels",true},{"loadRestoresProgress",true},{"highScoreAndCreditsCorrectDestinations",true},{"scoresScope","Current practice-run result only; original persistent rankings/scoring remain incomplete"},{"originalCanvasSizes",true},{"retinaScreenshot",{2560,1920}},{"wideWindowPoints",{1512,982}},{"gameStateAndRngUnchanged",true}}.dump(2)<<'\n';
  cancelPointer();menuView_=MenuView::Main;settings_=previous;SDL_SetWindowSize(window_,oldW,oldH);game=Game::create();scene=Scene::Town;fixedAnimationTime_=0;mouseX_=mouseY_=-1;focus_=-1;toastUntil_=0;
 }

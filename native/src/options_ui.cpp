@@ -58,7 +58,7 @@ void Desktop::options(){
  buttons_.push_back({{X+357,Y+298,99,48},[this]{std::string error;say(game.save(saveDir_/"manual.json",error)?"C++ 原生存档已保存。":error);},true,{},"保存当前游戏（S）"});
  box({X+246,Y+357,99,47},{0,0,0,115});buttons_.push_back({{X+246,Y+357,99,47},[]{},false,{},"重新开始场景：当前版本尚未实现"});
  buttons_.push_back({{X+357,Y+357,99,47},[this]{scene=Scene::Menu;focus_=-1;},true,{},"返回主菜单；可用 Esc 继续当前游戏"});
- buttons_.push_back({{X+246,Y+415,99,47},[this]{running_=false;},true,{},"退出游戏（Q）"});
+ buttons_.push_back({{X+246,Y+415,99,47},[this]{requestQuit();},true,{},"退出游戏（Q）"});
 }
 void Desktop::optionsRenderTests(const std::filesystem::path&directory){
  auto check=[](bool ok,const char*message){if(!ok)throw std::runtime_error(message);};

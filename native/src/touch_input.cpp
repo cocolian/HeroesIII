@@ -114,7 +114,7 @@ void Desktop::touchEvent(const SDL_TouchFingerEvent& e){
  }
  // Match finger-scroll direction for paged content without turning a swipe
  // into a tap on the row that happened to be under the release position.
- const bool scrollable=(scene==Scene::Maps&&contains({30,82,310,348},touchOrigin_))||
+ const bool scrollable=(scene==Scene::Maps&&contains({28,82,332,348},touchOrigin_))||
                        (scene==Scene::Visit&&contains({194,212,412,148},touchOrigin_));
  if(scrollable&&touchMoved_&&e.type==SDL_FINGERUP){
   const int dx=p.x-touchOrigin_.x,dy=p.y-touchOrigin_.y;

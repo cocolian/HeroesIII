@@ -91,10 +91,11 @@ public:
  std::string scenarioId,scenarioName;std::vector<MapDecoration> decorations;std::map<int,Town> settlements;int activeTownId=0;nlohmann::json scenarioRules;
  std::vector<RetiredHero> retiredHeroes;std::map<int,MapHero> heroes;int activeHeroId=0,actingOwner=0;std::array<Resources,8> playerResources{};std::array<std::vector<bool>,8> playerFog;std::vector<int> computerQueue;
  const Object* pendingTreasure()const;std::string chooseTreasure(bool experience);
+ const Object* pendingPandora()const;std::string choosePandora(bool open);
  std::vector<Tile> tiles=std::vector<Tile>(MapW*MapH);std::vector<Object> objects;std::optional<Battle> battle;std::optional<BattleReport> report;int result=0;std::vector<std::string> log;
  Point grailPos{6,22};bool grailFound=false;
  static Game create(uint32_t seed=1999,int faction=0);
- bool importScenario(const std::filesystem::path&,std::string&,int randomFaction=0,int startingHero=-1,int difficulty=-1);bool imported()const{return !scenarioId.empty();}bool hasTown()const;void selectTown(int);void checkScenarioVictory();std::optional<std::string> importedVisit(int);void triggerMapEvents();void importedNewDay();void runScenarioEvents();bool questReady(const Object&)const;
+ bool importScenario(const std::filesystem::path&,std::string&,int randomFaction=0,int startingHero=-1,int difficulty=-1);bool imported()const{return !scenarioId.empty();}bool hasTown()const;void selectTown(int);void checkScenarioVictory();std::optional<std::string> importedVisit(int,bool confirmedPandora=false);void triggerMapEvents();void importedNewDay();void runScenarioEvents();bool questReady(const Object&)const;
  int grailBonus(int owner,int faction)const;int currentOwner()const{return actingOwner;}void storeHero();bool selectHero(int);std::vector<int> ownedHeroes()const;int armyLeader()const;std::string recruitHero();std::string buyBoat(int shipyard=0);bool coastalTown()const;std::string transferHeroArmy(int,int,int,int);void syncHeroObjects();void resetMapHeroes();void startingArmy(Hero&);void computerTurns();void mapNewDay();void manageKingdom(bool recruitMore=false);std::vector<Step> adventurePlan(int*targetId=nullptr);static double armyPower(const Army&);void recordStory(const std::string&,const std::string&);
  double random();void message(const std::string&);
  void emit(GameEvent);std::vector<GameEvent> takeEvents();

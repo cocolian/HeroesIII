@@ -31,6 +31,7 @@ int main(){try{
   bool moved=false;for(int dy=-1;dy<=1&&!moved;++dy)for(int dx=-1;dx<=1&&!moved;++dx){Point target{game.hero.pos.x+dx,game.hero.pos.y+dy};if(game.canStep(game.hero.pos,target)&&!game.guardingMonster(target)&&(!game.objectAt(target)||(game.objectAt(target)->type!=ObjectType::Monster&&game.objectAt(target)->type!=ObjectType::EnemyHero&&game.objectAt(target)->type!=ObjectType::Gate&&game.objectAt(target)->type!=ObjectType::Portal&&!armyCount(game.objectAt(target)->army)))){auto route=game.path(target);if(!route.empty()){auto previous=game.hero.pos;auto reply=game.move(target);check(game.hero.pos==target&&game.hero.pos!=previous,"Original-map step failed: "+game.scenarioId+" "+reply+" result="+std::to_string(game.result));moved=true;}}}
   check(moved,"Imported hero has no working initial exploration step");
   if(game.pendingTreasure())game.chooseTreasure(false);
+  if(game.pendingPandora())game.choosePandora(false);
   auto income=game.dailyIncome(),before=game.resources;game.endDay();check(game.day==2,"Imported map cannot end a day");
   if(game.scenarioId=="seven-lakes-1")check(game.resources[Gold]>=before[Gold]+income[Gold]&&game.hasTown(),"Original town income missing");
   if(game.scenarioId=="seven-lakes-1"||game.scenarioId=="wayfarer-1"){
@@ -90,5 +91,29 @@ int main(){try{
  check(first&&second&&first->message=="第一条"&&second->message=="第二条"&&!chest.takeAdventureVisit(),
        "Co-located events lost a notice or changed order");
  chest.triggerMapEvents();check(!chest.takeAdventureVisit(),"Single-use map event was triggered again");
+ Object pandora; pandora.id=50003;pandora.type=ObjectType::Site;pandora.sourceClass=6;
+ pandora.name="潘多拉魔盒";pandora.level=chest.mapLevel;pandora.pos=pandora.anchor=chest.hero.pos;
+ pandora.properties={{"message","魔盒中的金币"},{"resources",{{"gold",750}}}};
+ chest.objects.push_back(pandora);
+ auto unopened=chest.toJson();const int chestBank=chest.resources[Gold];
+ chest.visit(pandora.id);
+ check(chest.pendingPandora()&&chest.resources[Gold]==chestBank&&chest.validate(),"Pandora paid before opening");
+ check(chest.save(reopenedFile,error),error);Game savedBox;
+ check(savedBox.load(reopenedFile,error)&&savedBox.pendingPandora(),"Pending Pandora decision was not preserved");
+ std::filesystem::remove(reopenedFile);
+ savedBox.choosePandora(false);check(savedBox.toJson()==unopened,"Declining Pandora consumed the box or a reward");
+ savedBox.visit(pandora.id);savedBox.choosePandora(true);
+ check(!savedBox.pendingPandora()&&!savedBox.objectById(pandora.id)&&savedBox.resources[Gold]==chestBank+750,
+       "Accepting Pandora did not pay one reward");
+ chest.choosePandora(false);chest.objectById(pandora.id)->army={Stack{Skeleton,2}};
+ chest.hero.army={Stack{Marksman,100}};chest.hero.skills[Tactics]=0;chest.visit(pandora.id);
+ check(!chest.battle&&chest.pendingPandora(),"Guarded Pandora forced battle before the decision");
+ chest.choosePandora(true);
+ check(chest.battle&&chest.battle->targetId==pandora.id&&chest.resources[Gold]==chestBank,
+       "Guarded Pandora gave rewards before victory");
+ for(int turns=0;chest.battle&&turns<150;++turns)chest.ai();
+ check(!chest.battle&&chest.report&&chest.report->won&&!chest.pendingPandora()&&
+       !chest.objectById(pandora.id)&&chest.resources[Gold]==chestBank+750,
+       "Guarded Pandora did not award its contents once after victory");
  std::cout<<checks<<" scenario checks passed across "<<maps<<" downloaded maps\n";return 0;
  }catch(const std::exception&e){std::cerr<<"Scenario import: "<<e.what()<<'\n';return 1;}}

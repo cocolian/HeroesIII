@@ -43,10 +43,10 @@ const Desktop::ScenarioOpening* Desktop::scenarioOpening(){
  return openingPreview_?&*openingPreview_:nullptr;
 }
 void Desktop::scenario(){
- frontEndImage("gamselb0",{0,0,800,600});
- panel({12,10,776,50});text("新游戏 · 选择起始城镇",34,23,21,GoldColor);
- button({700,22,65,28},"返回",[this]{scene=Scene::Menu;sourceSlot_=-1;});
- text("下方图片选择城镇阵营；更换地图请点左下方「选择地图」。",35,57,11,Muted);
+ frontEndBackdrop("gamselb0");
+ panel({12,10,776,53});text("开局选项",34,23,21,GoldColor);
+ text("选择起始城镇",195,29,13,Muted);
+ button({700,22,65,28},"返回",[this]{scene=scenarioFromMaps_?Scene::Maps:Scene::Menu;sourceSlot_=-1;});
  for(int f=0;f<FactionCount;++f){
   SDL_Rect r{35+f%3*245,73+f/3*143,235,133};panel(r);
   art("original/"+Factions[f].background,{r.x+3,r.y+3,229,96},{},false);
@@ -90,26 +90,33 @@ void Desktop::scenario(){
   heroPortrait(selected,{282,552,30,25});
  }
  const char*levels[]={"简单 · 50%","普通 · 100%","困难 · 130%","专家 · 160%","不可能 · 200%"};button({525,551,225,27},"难度："+std::string(levels[scenarioVideoPreset_?4:scenarioDifficulty_]),[this]{scenarioVideoPreset_=false;scenarioDifficulty_=(scenarioDifficulty_+1)%5;},true,false,"切换原版五档难度；开局资源和电脑的收入修正随难度变化");
- button({35,551,220,27},"选择地图 · 已下载地图",[this]{scene=Scene::Maps;mapPage_=selectedMap_/6;focus_=-1;},true,false,"打开地图列表：1 张练习地图及 15 张已下载地图的原图探索入口");
+ button({35,551,220,27},"选择场景",[this]{if(!scenarioFromMaps_)mapsFromMenu_=false;scene=Scene::Maps;mapPage_=selectedMap_/6;focus_=-1;},true,false,"返回场景列表");
 }
 void Desktop::mapLibrary(){
- if(!frontEndImage("gamselb1",{0,0,800,600}))frontEndImage("gamselb0",{0,0,800,600});
+ if(!frontEndBackdrop("gamselb1"))frontEndBackdrop("gamselb0");
  if(!frontEndImage("gselpop1",{399,7,370,585}))panel({399,7,370,585});
- panel({12,10,367,61});text("选择场景",34,23,21,GoldColor);
- button({700,22,65,28},"返回",[this]{scene=Scene::Scenario;sourceSlot_=-1;});
- text("已接入多英雄及基础电脑回合；复杂剧情、兵种能力和攻城仍有缺失。",35,56,11,Muted);
+ panel({10,10,370,533});text("选择场景",34,22,22,GoldColor);
+ button({700,22,65,28},"返回",[this]{scene=mapsFromMenu_?Scene::Menu:Scene::Scenario;mapsFromMenu_=false;sourceSlot_=-1;});
+ text("场景名称",34,60,12,Muted);rightText("地图尺寸",{282,53,74,24},11,Muted);
+ box({28,78,332,1},{161,134,81,255});
  const auto&entries=mapLibrary_["entries"];int pages=(int(entries.size())+5)/6;
  for(int row=0;row<6;++row){
   int index=mapPage_*6+row;if(index>=int(entries.size()))break;const auto&item=entries[index];
-  SDL_Rect r{30,82+row*58,310,52};panel(r);if(index==selectedMap_)outline({r.x-2,r.y-2,r.w+4,r.h+4},GoldColor);
-  text(shortened(item["title"],36),r.x+9,r.y+6,12,GoldColor);
-  text((index==0?"可游玩 · ":item.value("playable",false)?"原图探索 · ":"预览 · ")+shortened(item["variant"],36),r.x+9,r.y+29,10,item.value("playable",false)?Green:Muted);
+  SDL_Rect r{28,82+row*58,332,53};
+  const bool selected=index==selectedMap_;
+  box(r,selected?SDL_Color{87,69,39,255}:row%2?SDL_Color{49,38,29,235}:SDL_Color{40,31,24,235});
+  box({r.x,r.y+r.h-1,r.w,1},{108,95,64,255});
+  if(selected){outline(r,GoldColor);box({r.x,r.y,3,r.h},GoldColor);}
+  text(shortened(item["title"],24),r.x+11,r.y+7,14,GoldColor,228);
+  text(shortened(item["variant"],29),r.x+11,r.y+31,10,Muted,223);
+  rightText(std::to_string(item["width"].get<int>())+"×"+std::to_string(item["height"].get<int>()),
+            {r.x+246,r.y+3,74,25},11,selected?GoldColor:Muted);
   button(r,"",[this,index]{selectMap(index);},true,true,item["title"].get<std::string>()+"："+(index==0?"可开始练习地图":"选择真实地图并开始探索；仍有未实现的原版规则"));
  }
  button({35,443,80,28},"上一页",[this]{--mapPage_;focus_=-1;},mapPage_>0);
  centerText(std::to_string(mapPage_+1)+" / "+std::to_string(pages),{119,444,126,26},13);
  button({250,443,80,28},"下一页",[this]{++mapPage_;focus_=-1;},mapPage_+1<pages);
- text("1 张练习图可游玩\n15 张已下载地图可进入原图探索",35,490,12,Muted,300);
+ text(std::to_string(entries.size())+" 个场景",35,490,12,Muted,300);
  const auto&item=entries[selectedMap_];
  text(shortened(item["title"],36),414,89,16,GoldColor,340);
  text(std::to_string(item["width"].get<int>())+"×"+std::to_string(item["height"].get<int>())+" · "+(item["levels"].get<int>()==2?"双层":"单层")+" · "+shortened(item["author"],24),414,116,10,Muted);
@@ -141,7 +148,10 @@ void Desktop::mapLibrary(){
   if(SDL_OpenURL(url.c_str())!=0)say("无法打开地图目录："+std::string(SDL_GetError()));
  },true,false,"在访达中查看安装包内已下载的原始 H3M 文件");
 #endif
- button({535,543,217,34},selectedMap_==0?"使用练习地图":"选择此地图",[this]{scene=Scene::Scenario;focus_=-1;},item.value("playable",false),false,selectedMap_==0?"选择边境练习图，返回起始城镇选择":"使用这张真实地图，返回新游戏后点击「开始原图探索」");
+ if(mapsFromMenu_){
+  button({413,543,117,34},"开局选项",[this]{scenarioFromMaps_=true;scene=Scene::Scenario;focus_=-1;});
+  button({535,543,217,34},"开始游戏",[this]{startScenario();},item.value("playable",false),false,"以右侧所选难度开始");
+ }else button({535,543,217,34},selectedMap_==0?"使用练习地图":"选择此地图",[this]{scene=Scene::Scenario;focus_=-1;},item.value("playable",false),false,"选择场景后进入开局选项");
 }
 void Desktop::startScenario(){
  const auto&entry=mapLibrary_["entries"][selectedMap_];if(!entry.value("playable",false))return;

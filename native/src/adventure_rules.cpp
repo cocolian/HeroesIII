@@ -99,7 +99,7 @@ std::vector<Step> Game::path(Point goal)const{
  std::reverse(result.begin(),result.end());if(attack&&target->type==ObjectType::EnemyHero&&!result.empty())result.push_back({goal.x,goal.y,moveCost({result.back().x,result.back().y},goal)});return result;
 }
 std::string Game::move(Point p){
- if(pendingTreasure())return "请先选择宝箱奖励。";
+ if(pendingTreasure()||pendingPandora())return "请先完成当前事件选择。";
  if(neutralOffer)return "请先完成野兵交涉。";
  if(imported()&&!activeHeroId)return "请先从城镇酒馆招募英雄。";
  if(battle||report||result||!hero.levelChoices.empty())return "请先完成当前战斗、战报或升级选择";

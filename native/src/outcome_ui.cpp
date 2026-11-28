@@ -6,7 +6,7 @@
 
 namespace h3 {
 void Desktop::afterReport(){
- if(!game.battle&&!game.report&&!game.pendingTreasure()&&game.hero.levelChoices.empty()&&!game.computerQueue.empty())game.computerTurns();
+ if(!game.battle&&!game.report&&!game.pendingTreasure()&&!game.pendingPandora()&&game.hero.levelChoices.empty()&&!game.computerQueue.empty())game.computerTurns();
  scene=!game.hero.levelChoices.empty()?Scene::Level:game.result?Scene::Outcome:Scene::Adventure;
  focus_=-1;marching_=false;route_.clear();destination_.reset();
  pendingSpell_=sacrificeTarget_=-1;autoCombat_=false;if(scene==Scene::Adventure)settle();

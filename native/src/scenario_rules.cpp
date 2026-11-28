@@ -88,11 +88,35 @@ std::string Game::chooseTreasure(bool experience){
  storeHero();recordStory("宝箱",text);message(text);emit({GameEventType::Visit,-1,int(ObjectType::Treasure),at});
  checkScenarioVictory();if(!result)triggerMapEvents();return text;
 }
-std::optional<std::string> Game::importedVisit(int id){
+const Object* Game::pendingPandora()const{
+ if(!imported()||actingOwner||!scenarioRules.contains("pendingPandora"))return nullptr;
+ const auto& value=scenarioRules["pendingPandora"];
+ if(!value.is_number_integer())return nullptr;
+ auto id=value.get<int64_t>();if(id<=0||id>60000)return nullptr;
+ auto found=std::find_if(objects.begin(),objects.end(),[&](const Object& object){
+  return object.id==id&&object.type==ObjectType::Site&&object.sourceClass==6&&
+         object.level==mapLevel&&object.visitableAt(hero.pos);
+ });
+ return found==objects.end()?nullptr:&*found;
+}
+std::string Game::choosePandora(bool open){
+ const auto* box=pendingPandora();
+ if(!box||battle||report||neutralOffer||!hero.levelChoices.empty())return "没有待处理的潘多拉魔盒。";
+ const int id=box->id;scenarioRules.erase("pendingPandora");
+ auto text=open?importedVisit(id,true).value_or(""):std::string("没有打开潘多拉魔盒。");
+ if(!battle&&!result)triggerMapEvents();
+ return text;
+}
+std::optional<std::string> Game::importedVisit(int id,bool confirmedPandora){
  if(!imported())return {};auto*ptr=objectById(id);if(!ptr)return std::string{};if(ptr->type==ObjectType::Site&&(ptr->name=="地图物件"||ptr->name.starts_with("地图物件（类型 ")))ptr->name=adventureSiteName(ptr->sourceClass);Object o=*ptr;auto previous=resources;if(o.type==ObjectType::MapEvent){const char*names[]={"red","blue","tan","green","orange","purple","teal","pink"};int original=scenarioRules.value("originalPlayer",0);int recipient=actingOwner==0?original:actingOwner<=original?actingOwner-1:actingOwner;if(o.properties.contains("affected_players")&&!o.properties["affected_players"].value(names[recipient],false))return std::string{};if(actingOwner&&!o.properties.value("applies_to_computer",1))return std::string{};}
  auto finish=[&](std::string message,bool erase=false,bool mark=true){if(auto*p=objectById(id);p&&mark)p->visited=true;if(erase)std::erase_if(objects,[id](const auto&o){return o.id==id;});if(mark&&(o.sourceClass==23||o.sourceClass==32||o.sourceClass==51||o.sourceClass==61||o.sourceClass==100||o.sourceClass==41))hero.visitedSites.push_back(id);recordStory(o.name,message);AdventureVisit notice{o.type,o.name,message};notice.sourceClass=o.sourceClass;if(o.type==ObjectType::Artifact)notice.artifact=o.sourceSubtype;for(int r=0;r<ResourceCount;++r)notice.reward[r]=resources[r]-previous[r];adventureVisit_=notice;this->message(message);emit({GameEventType::Visit,o.type==ObjectType::Site?o.sourceClass:-1,int(o.type),o.pos});checkScenarioVictory();return message;};
  if(o.type==ObjectType::Site)if(auto handled=visitLocation(id))return handled;
  if(o.type==ObjectType::EnemyHero&&o.owner==currentOwner())return finish("与 "+o.name+" 会面，可以交换部队或切换英雄。",false,false);
+ if(o.sourceClass==6&&o.type==ObjectType::Site&&!currentOwner()&&!confirmedPandora){
+  if(!o.visitableAt(hero.pos))return "英雄必须先抵达潘多拉魔盒。";
+  scenarioRules["pendingPandora"]=id;
+  return "是否打开潘多拉魔盒？";
+ }
  if(o.type==ObjectType::MapEvent){if(actingOwner!=0&&!o.properties.value("applies_to_computer",1))return std::string{};if(o.properties.contains("affected_players")){const char*names[]={"red","blue","tan","green","orange","purple","teal","pink"};int original=scenarioRules.value("originalPlayer",0),player=actingOwner==0?original:actingOwner<=original?actingOwner-1:actingOwner;if(!o.properties["affected_players"].value(names[player],false))return std::string{};}}
  if(o.type!=ObjectType::Town&&o.type!=ObjectType::Monster&&o.type!=ObjectType::EnemyHero&&armyCount(o.army)>0&&!((o.sourceClass==33||o.sourceClass==219)&&o.owner==actingOwner)){startBattle(id);return "必须先击败守卫。";}
  if(o.sourceClass==33||o.sourceClass==219){if(o.owner==actingOwner)return finish("这是己方驻防要塞。",false,false);if(!armyCount(o.army)){ptr->owner=actingOwner;return finish("驻防要塞已占领。",false,false);}}
@@ -135,7 +159,7 @@ std::optional<std::string> Game::importedVisit(int id){
  return {};
 }
 void Game::triggerMapEvents(){
- if(pendingTreasure())return;
+ if(pendingTreasure()||pendingPandora())return;
  std::vector<int> ids;
  for(const auto& o:objects)if(o.level==mapLevel&&o.pos==hero.pos&&o.type==ObjectType::MapEvent&&!o.visited)ids.push_back(o.id);
  if(ids.empty())return;

@@ -6,6 +6,18 @@
 #include <stdexcept>
 
 namespace h3 {
+void Desktop::answerPandora(bool open){
+ say(game.choosePandora(open));scene=Scene::Adventure;focus_=-1;settle();persist();
+}
+void Desktop::pandoraDialog(){
+ const auto* object=game.pendingPandora();
+ if(!object){scene=Scene::Adventure;settle();return;}
+ mapDialog({168,149,464,302});
+ centerText("潘多拉魔盒",{188,175,424,40},24,{236,213,130,255});
+ centerText("你要打开这个盒子吗？",{188,235,424,32},16);
+ originalButton({285,365,64,32},"icancel.def",0,[this]{answerPandora(false);},true,-1,"不打开，保留魔盒（Esc）");
+ originalButton({451,365,64,32},"iokay.def",0,[this]{answerPandora(true);},true,-1,"打开魔盒，可能触发战斗");
+}
 void Desktop::treasureDialog(){
  const auto* chest=game.pendingTreasure();
  if(!chest){scene=Scene::Adventure;settle();return;}

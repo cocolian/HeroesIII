@@ -20,7 +20,7 @@ Desktop::Desktop(std::filesystem::path root,bool hidden,std::filesystem::path sa
 #ifdef __IPHONEOS__
  // Start new iPad profiles with classic assets; an existing saved choice
  // is loaded below, and both modes remain available in System Options.
- settings_.hdArtwork=false;preferOriginalHeroArt_=true;
+ settings_.hdArtwork=false;preferOriginalHeroArt_=true;tabletFrontEnd_=true;
  SDL_SetHint(SDL_HINT_ORIENTATIONS,"LandscapeLeft LandscapeRight");SDL_SetHint(SDL_HINT_IOS_HIDE_HOME_INDICATOR,"2");SDL_DisableScreenSaver();
 #endif
  int initialWidth=1000,initialHeight=750;SDL_Rect usable{};if(!hidden&&SDL_GetDisplayUsableBounds(0,&usable)==0){initialWidth=std::max(640,int(usable.w*.96));initialHeight=std::max(480,int((usable.h-32)*.96));}
@@ -64,7 +64,7 @@ Desktop::Desktop(std::filesystem::path root,bool hidden,std::filesystem::path sa
  showLoading(20);
  if(!hidden)pointerInput_=std::make_unique<NativePointerInput>(window_);
 }
-Desktop::~Desktop(){try{flushAutosave();autosave_.reset();}catch(const std::exception&e){std::cerr<<"Autosave shutdown: "<<e.what()<<'\n';}restoreSystemCursor();pointerInput_.reset();audio_.reset();clearArtworkCache();if(canvas_.texture)SDL_DestroyTexture(canvas_.texture);if(minimapTerrain_.texture)SDL_DestroyTexture(minimapTerrain_.texture);for(auto&[k,i]:images_)if(i.texture)SDL_DestroyTexture(i.texture);for(auto&[k,i]:texts_)if(i.texture)SDL_DestroyTexture(i.texture);for(auto&[n,f]:fonts_)TTF_CloseFont(f);if(renderer_)SDL_DestroyRenderer(renderer_);if(window_)SDL_DestroyWindow(window_);TTF_Quit();IMG_Quit();SDL_Quit();}
+Desktop::~Desktop(){try{flushAutosave();autosave_.reset();}catch(const std::exception&e){std::cerr<<"Autosave shutdown: "<<e.what()<<'\n';}restoreSystemCursor();pointerInput_.reset();audio_.reset();clearArtworkCache();if(canvas_.texture)SDL_DestroyTexture(canvas_.texture);if(frontFrame_.texture)SDL_DestroyTexture(frontFrame_.texture);if(minimapTerrain_.texture)SDL_DestroyTexture(minimapTerrain_.texture);for(auto&[k,i]:images_)if(i.texture)SDL_DestroyTexture(i.texture);for(auto&[k,i]:texts_)if(i.texture)SDL_DestroyTexture(i.texture);for(auto&[n,f]:fonts_)TTF_CloseFont(f);if(renderer_)SDL_DestroyRenderer(renderer_);if(window_)SDL_DestroyWindow(window_);TTF_Quit();IMG_Quit();SDL_Quit();}
 std::string Desktop::artworkKey(const std::string&name,bool keyed,ArtworkTint tint){
  constexpr const char* suffix[]={"","#blue","#petrified","#battle-count"};
  return name+(keyed?"#key":"#raw")+suffix[int(tint)];
@@ -279,7 +279,7 @@ void Desktop::persist(){
 }
 void Desktop::flushAutosave(){if(autosaveDirty_){bool was=marching_;marching_=false;persist();marching_=was;}if(autosave_)autosave_->flush();}
 void Desktop::load(bool automatic,bool fallback){showLoading(2);flushAutosave();std::string error;auto p=saveDir_/(automatic?"autosave.json":"manual.json");if(fallback&&!std::filesystem::exists(p))p=saveDir_/"autosave.json";if(game.load(p,error)){showLoading(20);menuView_=MenuView::Main;battleMotion_.clear();autoCombat_=false;if(audio_)audio_->clear();scene=game.battle?Scene::Battle:Scene::Adventure;camX_=game.hero.pos.x+.5f;camY_=game.hero.pos.y+.5f;route_.clear();marching_=false;sourceSlot_=-1;armyDrag_.reset();recruitDragging_=false;armyReturn_=Scene::Adventure;visitPopup_.reset();pendingSpell_=sacrificeTarget_=-1;marketObject_=marketLots_=0;marketDragging_=false;optionsDragging_=-1;say("原生存档已读取。");settle();}else say("读取失败："+error);}
-void Desktop::settle(){if(battleMotion_.active()){scene=Scene::Battle;return;}if(!game.battle)autoCombat_=false;if(game.battle)scene=Scene::Battle;else if(game.neutralOffer){scene=Scene::Neutral;marching_=false;}else if(game.report)scene=Scene::Report;else if(!game.hero.levelChoices.empty())scene=Scene::Level;else if(game.pendingTreasure()){if(scene!=Scene::Treasure)treasureSelection_=-1;scene=Scene::Treasure;marching_=false;route_.clear();destination_.reset();}else if(game.result&&scene==Scene::Adventure)scene=Scene::Outcome;else if(scene==Scene::Adventure){if(auto notice=game.takeAdventureVisit()){visitPopup_=std::move(notice);visitPage_=0;visitMessage_.clear();scene=visitPopup_->type==ObjectType::Obelisk?Scene::Puzzle:Scene::Visit;if(auto*o=game.objectById(visitPopup_->objectId);o&&(o->sourceClass==33||o->sourceClass==219)&&o->owner==game.currentOwner()&&o->visitableAt(game.hero.pos)){garrisonObject_=o->id;sourceSlot_=-1;armyReturn_=Scene::Adventure;scene=Scene::Army;visitPopup_.reset();}focus_=-1;marching_=false;route_.clear();destination_.reset();}else if(const auto*o=game.objectAt(game.hero.pos);o&&o->type==ObjectType::TradingPost)openMarket(o->id);}}
+void Desktop::settle(){if(battleMotion_.active()){scene=Scene::Battle;return;}if(!game.battle)autoCombat_=false;if(game.battle)scene=Scene::Battle;else if(game.neutralOffer){scene=Scene::Neutral;marching_=false;}else if(game.report)scene=Scene::Report;else if(!game.hero.levelChoices.empty())scene=Scene::Level;else if(game.pendingTreasure()){if(scene!=Scene::Treasure)treasureSelection_=-1;scene=Scene::Treasure;marching_=false;route_.clear();destination_.reset();}else if(game.pendingPandora()){scene=Scene::Pandora;marching_=false;route_.clear();destination_.reset();}else if(game.result&&scene==Scene::Adventure)scene=Scene::Outcome;else if(scene==Scene::Adventure){if(auto notice=game.takeAdventureVisit()){visitPopup_=std::move(notice);visitPage_=0;visitMessage_.clear();scene=visitPopup_->type==ObjectType::Obelisk?Scene::Puzzle:Scene::Visit;if(auto*o=game.objectById(visitPopup_->objectId);o&&(o->sourceClass==33||o->sourceClass==219)&&o->owner==game.currentOwner()&&o->visitableAt(game.hero.pos)){garrisonObject_=o->id;sourceSlot_=-1;armyReturn_=Scene::Adventure;scene=Scene::Army;visitPopup_.reset();}focus_=-1;marching_=false;route_.clear();destination_.reset();}else if(const auto*o=game.objectAt(game.hero.pos);o&&o->type==ObjectType::TradingPost)openMarket(o->id);}}
 void Desktop::title(const std::string&s,std::optional<Scene> back){panel({12,10,776,580});text(s,34,27,21,GoldColor);if(back)button({700,22,65,28},"返回",[this,back]{scene=*back;sourceSlot_=-1;});}
 std::string Desktop::cost(const Resources&r)const{std::string s;for(int i=0;i<ResourceCount;i++)if(r[i]){if(!s.empty())s+="  ";s+=std::to_string(r[i])+ResourceNames[i];}return s;}
 void Desktop::resourceBar(int y,int width){
@@ -451,6 +451,7 @@ void Desktop::help(){
 #endif
  title("C++ 原生版 · 游戏指南",Scene::Menu);int ww,wh,rw,rh;SDL_GetWindowSize(window_,&ww,&wh);SDL_GetRendererOutputSize(renderer_,&rw,&rh);text("C++20 / SDL · 窗口 "+std::to_string(ww)+"×"+std::to_string(wh)+" / 像素 "+std::to_string(rw)+"×"+std::to_string(rh),40,82,15,GoldColor);text("冒险地图：点击目标规划路线，再次点击或 M 行军。双指滑动或滚轮移动地图；按住后上下拖动缩放，上移放大、下移缩小。",40,126,13,Muted,710);text("H 英雄，T 城镇，C 魔法书，B 市场，O 系统选项，F10 静音，E 结束回合，F4 / Cmd+F 全屏。",40,175,13,Muted,710);text("S 保存到 saves/native/manual.json，L 读取原生存档。战斗中同样可以存读档。",40,224,13,Muted,710);text("城镇：每日建设一次，每周补充兵源。可以远程招募进驻军，英雄入城后才能交换。",40,273,13,Muted,710);text("部队：点击来源和目标整队交换；Shift 点击目标拆分；高级巢穴允许升级已有部队。",40,322,13,Muted,710);text("战斗：点击敌军攻击，点击空地移动。D 或空格防御，W 等待，C 施法，右键取消。",40,371,13,Muted,710);text("已接入九阵营建设与招募。特殊建筑、完整兵种能力、魔法、战役、联机、攻城及动画仍未完成。",40,420,13,Muted,710);button({40,515,220,35},"继续游戏",[this]{scene=Scene::Adventure;settle();});button({306,515,220,35},"保存游戏",[this]{std::string e;say(game.save(saveDir_/"manual.json",e)?"原生存档已保存。":e);});}
 void Desktop::render(){animationTime_=fixedAnimationTime_.value_or(SDL_GetTicks64());int w=0,h=0;SDL_GetRendererOutputSize(renderer_,&w,&h);int ww=0,wh=0;SDL_GetWindowSize(window_,&ww,&wh);auto layout=displayLayout(ww,wh,w,h,scene==Scene::Adventure);pixelScale_=layout.pixelScale;
+ frontBackground_=nullptr;frontComposited_=false;frontLayout_=layout;frontOutputWidth_=w;frontOutputHeight_=h;
  int cw=layout.pixelWidth,ch=layout.pixelHeight;
  if(!canvas_.texture||canvas_.w!=cw||canvas_.h!=ch){
   if(canvas_.texture)SDL_DestroyTexture(canvas_.texture);
@@ -458,23 +459,47 @@ void Desktop::render(){animationTime_=fixedAnimationTime_.value_or(SDL_GetTicks6
   if(!canvas_.texture)throw std::runtime_error(SDL_GetError());SDL_SetTextureBlendMode(canvas_.texture,SDL_BLENDMODE_NONE);SDL_SetTextureScaleMode(canvas_.texture,SDL_ScaleModeNearest);
  }
  if(SDL_SetRenderTarget(renderer_,canvas_.texture)!=0)throw std::runtime_error(SDL_GetError());
- SDL_RenderSetViewport(renderer_,nullptr);SDL_RenderSetScale(renderer_,float(pixelScale_),float(pixelScale_));SDL_RenderSetClipRect(renderer_,nullptr);buttons_.clear();SDL_SetRenderDrawColor(renderer_,7,6,5,255);SDL_RenderClear(renderer_);switch(scene){case Scene::Treasure:treasureDialog();break;case Scene::Loading:loading();break;case Scene::Combination:combinationDialog();break;case Scene::PortalChoice:adventureSpellPanel();break;case Scene::WorldSurvey:worldSurvey();break;case Scene::Menu:menu();break;case Scene::Adventure:adventure();break;case Scene::Town:town();break;case Scene::Build:build();break;case Scene::Recruit:recruit();break;case Scene::Army:army();break;case Scene::Split:split();break;case Scene::Hero:hero();break;case Scene::Spells:spellbook();break;case Scene::Battle:battle();break;case Scene::Level:level();break;case Scene::Report:report();break;case Scene::Help:help();break;case Scene::Codex:codex();break;case Scene::Scenario:scenario();break;case Scene::University:university();break;case Scene::MageGuild:mageGuild();break;case Scene::Market:market();break;case Scene::BuildConfirm:buildConfirm();break;case Scene::Fort:fort();break;case Scene::Options:options();break;case Scene::Outcome:outcome();break;case Scene::Visit:visitDialog();break;case Scene::Puzzle:puzzle();break;case Scene::Maps:mapLibrary();break;case Scene::Tavern:tavern();break;case Scene::Journal:journal();break;case Scene::Meeting:meeting();break;case Scene::Neutral:neutralDialog();break;case Scene::TownService:townServices();break;case Scene::Overview:kingdomOverview();break;case Scene::BattleExit:battleExitDialog();break;case Scene::Necromancy:necromancyDialog();break;}if(scene!=Scene::Menu&&focus_>=0&&focus_<int(buttons_.size())){auto r=buttons_[focus_].rect;outline({r.x-2,r.y-2,r.w+4,r.h+4},{255,245,170,255});}if(toastUntil_>SDL_GetTicks64()&&scene!=Scene::Loading&&scene!=Scene::Treasure&&scene!=Scene::Adventure&&scene!=Scene::Market&&scene!=Scene::Town&&scene!=Scene::Build&&scene!=Scene::BuildConfirm&&scene!=Scene::Fort&&scene!=Scene::Recruit&&scene!=Scene::Options&&scene!=Scene::Battle&&scene!=Scene::MageGuild&&scene!=Scene::Report&&scene!=Scene::Level&&scene!=Scene::Outcome&&scene!=Scene::Visit&&scene!=Scene::Puzzle&&scene!=Scene::Maps){panel({80,555,640,35});text(toast_,92,565,12,GoldColor,610);}drawButtonHint();drawAdventureCursor();SDL_RenderFlush(renderer_);SDL_SetRenderTarget(renderer_,nullptr);SDL_RenderSetViewport(renderer_,nullptr);SDL_RenderSetScale(renderer_,1,1);SDL_RenderSetClipRect(renderer_,nullptr);
- SDL_SetRenderDrawColor(renderer_,0,0,0,255);SDL_RenderClear(renderer_);SDL_Rect full{(w-canvas_.w)/2,(h-canvas_.h)/2,canvas_.w,canvas_.h};SDL_RenderCopy(renderer_,canvas_.texture,nullptr,&full);SDL_RenderPresent(renderer_);if(scene!=Scene::Loading)updateAudio();}
+ SDL_RenderSetViewport(renderer_,nullptr);SDL_RenderSetScale(renderer_,float(pixelScale_),float(pixelScale_));SDL_RenderSetClipRect(renderer_,nullptr);buttons_.clear();SDL_SetRenderDrawColor(renderer_,7,6,5,255);SDL_RenderClear(renderer_);switch(scene){case Scene::Pandora:pandoraDialog();break;case Scene::Treasure:treasureDialog();break;case Scene::Loading:loading();break;case Scene::Combination:combinationDialog();break;case Scene::PortalChoice:adventureSpellPanel();break;case Scene::WorldSurvey:worldSurvey();break;case Scene::Menu:menu();break;case Scene::Adventure:adventure();break;case Scene::Town:town();break;case Scene::Build:build();break;case Scene::Recruit:recruit();break;case Scene::Army:army();break;case Scene::Split:split();break;case Scene::Hero:hero();break;case Scene::Spells:spellbook();break;case Scene::Battle:battle();break;case Scene::Level:level();break;case Scene::Report:report();break;case Scene::Help:help();break;case Scene::Codex:codex();break;case Scene::Scenario:scenario();break;case Scene::University:university();break;case Scene::MageGuild:mageGuild();break;case Scene::Market:market();break;case Scene::BuildConfirm:buildConfirm();break;case Scene::Fort:fort();break;case Scene::Options:options();break;case Scene::Outcome:outcome();break;case Scene::Visit:visitDialog();break;case Scene::Puzzle:puzzle();break;case Scene::Maps:mapLibrary();break;case Scene::Tavern:tavern();break;case Scene::Journal:journal();break;case Scene::Meeting:meeting();break;case Scene::Neutral:neutralDialog();break;case Scene::TownService:townServices();break;case Scene::Overview:kingdomOverview();break;case Scene::BattleExit:battleExitDialog();break;case Scene::Necromancy:necromancyDialog();break;}if(scene!=Scene::Menu&&focus_>=0&&focus_<int(buttons_.size())){auto r=buttons_[focus_].rect;outline({r.x-2,r.y-2,r.w+4,r.h+4},{255,245,170,255});}if(toastUntil_>SDL_GetTicks64()&&scene!=Scene::Loading&&scene!=Scene::Treasure&&scene!=Scene::Pandora&&scene!=Scene::Adventure&&scene!=Scene::Market&&scene!=Scene::Town&&scene!=Scene::Build&&scene!=Scene::BuildConfirm&&scene!=Scene::Fort&&scene!=Scene::Recruit&&scene!=Scene::Options&&scene!=Scene::Battle&&scene!=Scene::MageGuild&&scene!=Scene::Report&&scene!=Scene::Level&&scene!=Scene::Outcome&&scene!=Scene::Visit&&scene!=Scene::Puzzle&&scene!=Scene::Maps){panel({80,555,640,35});text(toast_,92,565,12,GoldColor,610);}drawButtonHint();drawAdventureCursor();SDL_RenderFlush(renderer_);SDL_SetRenderTarget(renderer_,nullptr);SDL_RenderSetViewport(renderer_,nullptr);SDL_RenderSetScale(renderer_,1,1);SDL_RenderSetClipRect(renderer_,nullptr);
+ SDL_Rect full{layout.pixelX,layout.pixelY,canvas_.w,canvas_.h};
+ if(frontBackground_&&(w!=cw||h!=ch)){
+  if(!frontFrame_.texture||frontFrame_.w!=w||frontFrame_.h!=h){
+   if(frontFrame_.texture)SDL_DestroyTexture(frontFrame_.texture);
+   frontFrame_={SDL_CreateTexture(renderer_,SDL_PIXELFORMAT_RGBA8888,SDL_TEXTUREACCESS_TARGET,w,h),w,h};
+   if(frontFrame_.texture)SDL_SetTextureBlendMode(frontFrame_.texture,SDL_BLENDMODE_NONE);
+  }
+  if(frontFrame_.texture&&SDL_SetRenderTarget(renderer_,frontFrame_.texture)==0){
+   SDL_RenderSetViewport(renderer_,nullptr);SDL_RenderSetScale(renderer_,1,1);
+   SDL_RenderSetClipRect(renderer_,nullptr);
+   SDL_SetRenderDrawColor(renderer_,0,0,0,255);SDL_RenderClear(renderer_);
+   SDL_RenderCopyF(renderer_,frontBackground_,nullptr,&frontCover_);
+   SDL_RenderCopy(renderer_,canvas_.texture,nullptr,&full);frontComposited_=true;
+   SDL_SetRenderTarget(renderer_,nullptr);
+  }
+ }
+ SDL_SetRenderDrawColor(renderer_,0,0,0,255);SDL_RenderClear(renderer_);
+ if(frontComposited_)SDL_RenderCopy(renderer_,frontFrame_.texture,nullptr,nullptr);
+ else SDL_RenderCopy(renderer_,canvas_.texture,nullptr,&full);
+ SDL_RenderPresent(renderer_);if(scene!=Scene::Loading)updateAudio();}
 void Desktop::click(Point p,bool shift){if(scene==Scene::Adventure&&inside(adventureMapRect(),p)){if(game.result)return;if(pendingAdventure_>=0){auto error=game.castAdventure(pendingAdventure_,mapPoint(p));say(error);if(error.empty()){pendingAdventure_=-1;camX_=game.hero.pos.x+.5f;camY_=game.hero.pos.y+.5f;persist();}settle();return;}if(marching_){marching_=false;say("已停止移动；原路线保留。");return;}auto*object=adventureObjectAt(p);if(object&&object->type==ObjectType::EnemyHero&&object->owner==0&&game.heroes.contains(object->id)&&std::max(std::abs(object->pos.x-game.hero.pos.x),std::abs(object->pos.y-game.hero.pos.y))<=1){meetingHero_=object->id;say(game.meetHero(meetingHero_));persist();scene=Scene::Meeting;return;}auto goal=object?object->visitPosition(mapPoint(p)):mapPoint(p);if(goal==game.hero.pos){if(game.visiting()&&!game.guardingMonster(goal))scene=Scene::Town;else if(object){int id=object->id;say(game.visit(id));persist();settle();}else scene=Scene::Hero;return;}if(destination_&&*destination_==goal){marching_=!route_.empty();return;}auto route=game.path(goal);if(route.empty()){route_.clear();destination_.reset();say("尚未探索，或没有安全路线；请先攻击挡路的野兵。");return;}route_=std::move(route);destination_=goal;if(!settings_.showPath)marching_=true;int n=0;for(auto&s:route_)n+=s.cost;say("路线 "+std::to_string(route_.size())+" 格 / "+std::to_string(n)+" 行动力"+(game.guardingMonster(goal,true)?"；目标有野兵守卫，抵达时先进入战斗。":"")+(settings_.showPath?"；再次点击或按 M 行军。":"；正在移动。"));return;}
  if(scene==Scene::Adventure){auto mini=adventureMinimapRect();if(inside(mini,p)){camX_=float(p.x-mini.x)/mini.w*game.mapWidth;camY_=float(p.y-mini.y)/mini.h*game.mapHeight;return;}}(void)shift;for(auto it=buttons_.rbegin();it!=buttons_.rend();++it)if(it->contains(p)){if(!it->enabled)return;auto action=it->action;focus_=-1;marching_=false;if(audio_)audio_->effect("button.wav");action();return;}}
 void Desktop::key(SDL_Keycode code,SDL_Keymod mod){
+ if(scene==Scene::Pandora){
+  if(code==SDLK_ESCAPE){answerPandora(false);return;}
+  if(code!=SDLK_TAB&&code!=SDLK_UP&&code!=SDLK_DOWN&&code!=SDLK_RETURN&&code!=SDLK_KP_ENTER&&code!=SDLK_F11&&code!=SDLK_F4)return;
+ }
  if(scene==Scene::Treasure&&code!=SDLK_TAB&&code!=SDLK_UP&&code!=SDLK_DOWN&&code!=SDLK_RETURN&&code!=SDLK_KP_ENTER&&code!=SDLK_F11&&code!=SDLK_F4)return;
  if(scene==Scene::Combination&&code==SDLK_ESCAPE){scene=Scene::Hero;return;}if(scene==Scene::Battle&&code==SDLK_g&&!battleMotion_.active()&&game.current()&&game.current()->team==0){pendingCreature_=!pendingCreature_;pendingSpell_=-1;return;}if(scene==Scene::Battle&&code==SDLK_ESCAPE&&pendingCreature_){pendingCreature_=false;return;}
  if(code==SDLK_ESCAPE&&pendingAdventure_>=0){pendingAdventure_=-1;return;}
  if(scene==Scene::Maps){
-  if(code==SDLK_ESCAPE){scene=Scene::Scenario;focus_=-1;return;}
+  if(mapsFromMenu_&&focus_<0&&(code==SDLK_RETURN||code==SDLK_KP_ENTER)){startScenario();return;}
+  if(code==SDLK_ESCAPE){scene=mapsFromMenu_?Scene::Menu:Scene::Scenario;mapsFromMenu_=false;focus_=-1;return;}
   if(code==SDLK_UP||code==SDLK_DOWN){selectMap(std::clamp(selectedMap_+(code==SDLK_DOWN?1:-1),0,int(mapLibrary_["entries"].size())-1));return;}
   if(code==SDLK_PAGEUP||code==SDLK_PAGEDOWN){selectMap(std::clamp(selectedMap_+(code==SDLK_PAGEDOWN?6:-6),0,int(mapLibrary_["entries"].size())-1));return;}
  }
  if(scene==Scene::Scenario){
   if(code>=SDLK_1&&code<=SDLK_9){selectScenarioFaction(int(code-SDLK_1));return;}
   if((code==SDLK_RETURN||code==SDLK_KP_ENTER)&&focus_<0){startScenario();return;}
-  if(code==SDLK_ESCAPE){scene=Scene::Menu;focus_=-1;return;}
+  if(code==SDLK_ESCAPE){scene=scenarioFromMaps_?Scene::Maps:Scene::Menu;focus_=-1;return;}
  }
  if(scene==Scene::Neutral&&code==SDLK_ESCAPE){say(game.answerNeutral(false));scene=Scene::Adventure;settle();persist();return;}
  if(scene==Scene::Visit||scene==Scene::Puzzle){
@@ -484,14 +509,14 @@ void Desktop::key(SDL_Keycode code,SDL_Keymod mod){
  // A terminal result stays visible until the player acknowledges its button.
  if(scene==Scene::Outcome&&code!=SDLK_TAB&&code!=SDLK_UP&&code!=SDLK_DOWN&&code!=SDLK_RETURN&&code!=SDLK_KP_ENTER&&code!=SDLK_F4&&code!=SDLK_F11&&code!=SDLK_F7&&code!=SDLK_F10&&!((mod&KMOD_GUI)&&(code==SDLK_f||code==SDLK_q)))return;
  if(scene==Scene::Menu){
-  if(menuView_!=MenuView::Main&&code==SDLK_ESCAPE){menuView_=MenuView::Main;focus_=-1;return;}
+  if(menuView_!=MenuView::Main&&code==SDLK_ESCAPE){if(menuView_==MenuView::Quit)cancelQuit();else{menuView_=MenuView::Main;focus_=-1;}return;}
   if(menuView_==MenuView::Load&&focus_<0&&(code==SDLK_RETURN||code==SDLK_KP_ENTER)){if(menuSaveExists(menuSaveChoice_))load(menuSaveChoice_==1,false);return;}
   if(menuView_==MenuView::Main){
-   if(code==SDLK_n){scene=Scene::Scenario;focus_=-1;return;}
+   if(code==SDLK_n){openNewGame();return;}
    if(code==SDLK_h){menuView_=MenuView::Scores;focus_=-1;return;}
    if(code==SDLK_c){menuView_=MenuView::Credits;focus_=-1;return;}
    if(code==SDLK_i){scene=Scene::Codex;focus_=-1;return;}
-   if(code==SDLK_q){running_=false;return;}
+   if(code==SDLK_q){requestQuit();return;}
   }
  }
  if(code==SDLK_F7){settings_.hdArtwork=!settings_.hdArtwork;applyOptions();return;}
@@ -509,7 +534,7 @@ if(code==SDLK_TAB||code==SDLK_DOWN||code==SDLK_UP){if(buttons_.empty())return;in
  }
  if((code==SDLK_RETURN||code==SDLK_KP_ENTER)&&(scene==Scene::Visit||scene==Scene::Hero)&&focus_<0&&!buttons_.empty()){auto action=buttons_.back().action;focus_=-1;action();return;}
  if((code==SDLK_RETURN||code==SDLK_KP_ENTER)&&scene==Scene::Market&&focus_<0&&marketLots_>0){say(marketCommit());marketLots_=0;persist();return;}
- if(code==SDLK_RETURN||code==SDLK_KP_ENTER){if(!buttons_.empty()){int n=focus_>=0&&focus_<int(buttons_.size())?focus_:0;if(buttons_[n].enabled){auto action=buttons_[n].action;focus_=-1;marching_=false;if(audio_)audio_->effect("button.wav");action();}}return;}if((mod&KMOD_GUI)&&code==SDLK_q){running_=false;return;}if(code==SDLK_F4||code==SDLK_F11||((mod&KMOD_GUI)&&code==SDLK_f)){toggleFullscreen();return;}if(code==SDLK_s){std::string e;say(game.save(saveDir_/"manual.json",e)?"C++ 原生存档已保存。":e);return;}if(code==SDLK_l){load(bool(mod&KMOD_SHIFT));return;}if(code==SDLK_ESCAPE&&scene==Scene::Necromancy){game.answerNecromancy(-1);game.report.reset();afterReport();persist();return;}if(code==SDLK_ESCAPE&&scene==Scene::BattleExit){scene=Scene::Battle;return;}if(code==SDLK_ESCAPE&&scene==Scene::Overview){scene=Scene::Adventure;return;}if(code==SDLK_ESCAPE&&(scene==Scene::TownService||scene==Scene::Tavern)){scene=Scene::Town;return;}if(code==SDLK_ESCAPE&&(scene==Scene::Journal||scene==Scene::Meeting)){scene=Scene::Adventure;return;}if(code==SDLK_ESCAPE&&(scene==Scene::Build||scene==Scene::Fort||scene==Scene::MageGuild||scene==Scene::University)){scene=Scene::Town;focus_=-1;return;}
+ if(code==SDLK_RETURN||code==SDLK_KP_ENTER){if(!buttons_.empty()){int n=focus_>=0&&focus_<int(buttons_.size())?focus_:0;if(buttons_[n].enabled){auto action=buttons_[n].action;focus_=-1;marching_=false;if(audio_)audio_->effect("button.wav");action();}}return;}if((mod&KMOD_GUI)&&code==SDLK_q){requestQuit();return;}if(code==SDLK_F4||code==SDLK_F11||((mod&KMOD_GUI)&&code==SDLK_f)){toggleFullscreen();return;}if(code==SDLK_s){std::string e;say(game.save(saveDir_/"manual.json",e)?"C++ 原生存档已保存。":e);return;}if(code==SDLK_l){load(bool(mod&KMOD_SHIFT));return;}if(code==SDLK_ESCAPE&&scene==Scene::Necromancy){game.answerNecromancy(-1);game.report.reset();afterReport();persist();return;}if(code==SDLK_ESCAPE&&scene==Scene::BattleExit){scene=Scene::Battle;return;}if(code==SDLK_ESCAPE&&scene==Scene::Overview){scene=Scene::Adventure;return;}if(code==SDLK_ESCAPE&&(scene==Scene::TownService||scene==Scene::Tavern)){scene=Scene::Town;return;}if(code==SDLK_ESCAPE&&(scene==Scene::Journal||scene==Scene::Meeting)){scene=Scene::Adventure;return;}if(code==SDLK_ESCAPE&&(scene==Scene::Build||scene==Scene::Fort||scene==Scene::MageGuild||scene==Scene::University)){scene=Scene::Town;focus_=-1;return;}
  if(code==SDLK_ESCAPE&&scene==Scene::BuildConfirm){scene=buildingReturn_;focus_=-1;return;}
  if(code==SDLK_ESCAPE&&scene==Scene::Recruit){scene=recruitReturn_;recruitDragging_=false;focus_=-1;return;}
  if(code==SDLK_ESCAPE&&scene==Scene::Split){scene=splitReturn_;sourceSlot_=-1;focus_=-1;return;}
@@ -665,9 +690,10 @@ int Desktop::run(){
 #endif
  return 0;}
 bool Desktop::screenshot(const std::filesystem::path&path){
- if(!canvas_.texture)return false;
- auto*previous=SDL_GetRenderTarget(renderer_);if(SDL_SetRenderTarget(renderer_,canvas_.texture)!=0)return false;
- auto*surface=SDL_CreateRGBSurfaceWithFormat(0,canvas_.w,canvas_.h,32,SDL_PIXELFORMAT_RGBA32);bool ok=false;
+ const auto& capture=frontComposited_?frontFrame_:canvas_;
+ if(!capture.texture)return false;
+ auto*previous=SDL_GetRenderTarget(renderer_);if(SDL_SetRenderTarget(renderer_,capture.texture)!=0)return false;
+ auto*surface=SDL_CreateRGBSurfaceWithFormat(0,capture.w,capture.h,32,SDL_PIXELFORMAT_RGBA32);bool ok=false;
  if(surface){ok=SDL_RenderReadPixels(renderer_,nullptr,SDL_PIXELFORMAT_RGBA32,surface->pixels,surface->pitch)==0;if(ok){if(!path.parent_path().empty())std::filesystem::create_directories(path.parent_path());ok=IMG_SavePNG(surface,path.string().c_str())==0;}SDL_FreeSurface(surface);}
  SDL_SetRenderTarget(renderer_,previous);return ok;
 }
