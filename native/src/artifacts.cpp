@@ -15,6 +15,25 @@ const ArtifactInfo Catalog[]={
 const ArtifactRule*rule(int id){auto i=std::lower_bound(std::begin(Rules),std::end(Rules),id,[](const auto&r,int id){return r.id<id;});return i==std::end(Rules)||i->id!=id?nullptr:i;}
 }
 std::string artifactName(int id){return id>=0&&id<int(std::size(Catalog))?chineseMapText({},Catalog[id].name):"宝物 #"+std::to_string(id);}
+std::string artifactEffectText(int id){
+ if(id==2)return "携带进入己方城镇后，可建造圣杯建筑";
+ std::string details;
+ const auto append=[&](const std::string& effect){
+  if(!details.empty())details+=" · ";
+  details+=effect;
+ };
+ const auto modifier=[](int value){return (value>0?std::string("+"):"")+std::to_string(value);};
+ if(const auto* item=rule(id)){
+  constexpr const char* stats[]={"攻击","防御","力量","知识"};
+  for(int i=0;i<4;++i)if(item->primary[i])append(std::string(stats[i])+" "+modifier(item->primary[i]));
+  if(item->movement)append("陆地行动力 "+modifier(item->movement));
+  for(const auto spell:item->immuneSpells){
+   auto at=std::find_if(Spells.begin(),Spells.end(),[spell](const auto& s){return s.originalId==spell;});
+   if(at!=Spells.end())append("免疫"+at->name);
+  }
+ }
+ return details;
+}
 std::vector<std::string> artifactSlots(int id){return id>=0&&id<int(std::size(Catalog))?Catalog[id].slots:std::vector<std::string>{};}
 int Game::rollArtifact(int sourceClass){std::vector<int>pool;const char*rarities[]={"","T","N","J","R"};int tier=std::clamp(sourceClass-65,0,4);for(const auto&a:Catalog)if(a.id>=7&&a.id<=127&&(tier==0?a.rarity!="S":a.rarity==rarities[tier]))pool.push_back(a.id);return pool.empty()?7:pool[int(random()*pool.size())];}
 int heroPrimary(const Hero&hero,int stat){const int base[]={hero.attack,hero.defense,hero.power,hero.knowledge};if(stat<0||stat>3)return 0;int result=base[stat];for(int item:equippedArtifacts(hero))if(auto*r=rule(item))result+=r->primary[stat];return std::clamp(result,0,1000);}

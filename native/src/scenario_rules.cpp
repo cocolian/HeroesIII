@@ -56,9 +56,41 @@ Json rewardEvent(const Json&r){Json event=Json::object();const auto&d=r.value("d
  case 10:event["creatures"]=Json::array({d["creatures"]});break;default:break;}return event;}
 }
 bool Game::questReady(const Object&o)const{if(o.sourceClass==9||o.sourceClass==212)return o.sourceSubtype>=0&&o.sourceSubtype<8&&hero.keys[o.sourceSubtype];return o.properties.contains("quest")&&questMet(*this,o.properties["quest"]);}
+const Object* Game::pendingTreasure()const{
+ if(!imported()||actingOwner!=0||!scenarioRules.contains("pendingTreasure"))return nullptr;
+ const auto& value=scenarioRules["pendingTreasure"];
+ if(!value.is_number_integer())return nullptr;
+ auto id=value.get<int64_t>();
+ if(id<=0||id>60000)return nullptr;
+ auto found=std::find_if(objects.begin(),objects.end(),[&](const Object& object){
+  return object.id==id&&object.type==ObjectType::Treasure&&object.sourceClass==101&&
+         object.level==mapLevel&&object.pos==hero.pos&&
+         (object.amount==1000||object.amount==1500||object.amount==2000);
+ });
+ return found==objects.end()?nullptr:&*found;
+}
+std::string Game::chooseTreasure(bool experience){
+ const auto* choice=pendingTreasure();
+ if(!choice||battle||report||neutralOffer||!hero.levelChoices.empty())return "没有可领取的宝箱奖励。";
+ const int id=choice->id,amount=choice->amount;const Point at=choice->pos;
+ scenarioRules.erase("pendingTreasure");
+ std::erase_if(objects,[id](const Object& object){return object.id==id;});
+ std::string text;
+ if(experience){
+  const int previous=hero.xp;
+  gainXP(amount-500);
+  text="从宝箱获得 "+std::to_string(hero.xp-previous)+" 点经验。";
+ }else{
+  const int previous=resources[Gold];
+  resources[Gold]=bounded(int64_t(previous)+amount);
+  text="从宝箱获得 "+std::to_string(resources[Gold]-previous)+" 金币。";
+ }
+ storeHero();recordStory("宝箱",text);message(text);emit({GameEventType::Visit,-1,int(ObjectType::Treasure),at});
+ checkScenarioVictory();if(!result)triggerMapEvents();return text;
+}
 std::optional<std::string> Game::importedVisit(int id){
  if(!imported())return {};auto*ptr=objectById(id);if(!ptr)return std::string{};if(ptr->type==ObjectType::Site&&(ptr->name=="地图物件"||ptr->name.starts_with("地图物件（类型 ")))ptr->name=adventureSiteName(ptr->sourceClass);Object o=*ptr;auto previous=resources;if(o.type==ObjectType::MapEvent){const char*names[]={"red","blue","tan","green","orange","purple","teal","pink"};int original=scenarioRules.value("originalPlayer",0);int recipient=actingOwner==0?original:actingOwner<=original?actingOwner-1:actingOwner;if(o.properties.contains("affected_players")&&!o.properties["affected_players"].value(names[recipient],false))return std::string{};if(actingOwner&&!o.properties.value("applies_to_computer",1))return std::string{};}
- auto finish=[&](std::string message,bool erase=false,bool mark=true){if(auto*p=objectById(id);p&&mark)p->visited=true;if(erase)std::erase_if(objects,[id](const auto&o){return o.id==id;});if(mark&&(o.sourceClass==23||o.sourceClass==32||o.sourceClass==51||o.sourceClass==61||o.sourceClass==100||o.sourceClass==41))hero.visitedSites.push_back(id);recordStory(o.name,message);AdventureVisit notice{o.type,o.name,message};notice.sourceClass=o.sourceClass;for(int r=0;r<ResourceCount;++r)notice.reward[r]=resources[r]-previous[r];adventureVisit_=notice;this->message(message);emit({GameEventType::Visit,o.type==ObjectType::Site?o.sourceClass:-1,int(o.type),o.pos});checkScenarioVictory();return message;};
+ auto finish=[&](std::string message,bool erase=false,bool mark=true){if(auto*p=objectById(id);p&&mark)p->visited=true;if(erase)std::erase_if(objects,[id](const auto&o){return o.id==id;});if(mark&&(o.sourceClass==23||o.sourceClass==32||o.sourceClass==51||o.sourceClass==61||o.sourceClass==100||o.sourceClass==41))hero.visitedSites.push_back(id);recordStory(o.name,message);AdventureVisit notice{o.type,o.name,message};notice.sourceClass=o.sourceClass;if(o.type==ObjectType::Artifact)notice.artifact=o.sourceSubtype;for(int r=0;r<ResourceCount;++r)notice.reward[r]=resources[r]-previous[r];adventureVisit_=notice;this->message(message);emit({GameEventType::Visit,o.type==ObjectType::Site?o.sourceClass:-1,int(o.type),o.pos});checkScenarioVictory();return message;};
  if(o.type==ObjectType::Site)if(auto handled=visitLocation(id))return handled;
  if(o.type==ObjectType::EnemyHero&&o.owner==currentOwner())return finish("与 "+o.name+" 会面，可以交换部队或切换英雄。",false,false);
  if(o.type==ObjectType::MapEvent){if(actingOwner!=0&&!o.properties.value("applies_to_computer",1))return std::string{};if(o.properties.contains("affected_players")){const char*names[]={"red","blue","tan","green","orange","purple","teal","pink"};int original=scenarioRules.value("originalPlayer",0),player=actingOwner==0?original:actingOwner<=original?actingOwner-1:actingOwner;if(!o.properties["affected_players"].value(names[player],false))return std::string{};}}
@@ -74,6 +106,21 @@ std::optional<std::string> Game::importedVisit(int id){
   auto trial=hero.army;if(q.value("type",0)==6)for(const auto&s:q["details"]["creatures"])remove(trial,s["type"],s["quantity"]);if(!armyCount(trial)&&reward.value("creatures",Json::array()).empty())return finish("交付后英雄将没有部队，请先补充军队。",false,false);
   consumeQuest(*this,q);eventReward(*this,reward);return finish(q.value("completion",std::string{}).empty()?"任务完成，可以继续前进。":q["completion"].get<std::string>(),o.type==ObjectType::Gate);
  }
+ if(o.type==ObjectType::Treasure&&o.sourceClass==101){
+  if(o.amount==0&&o.properties.is_object()){
+   int item=o.properties.value("chestArtifact",-1);
+   if(item>=7&&item<128){
+    auto name=artifactName(item);hero.artifactIds.push_back(item);hero.artifacts.push_back(name);
+    equipPickedArtifact(item);storeHero();
+    auto text=finish("从宝箱获得"+name+"。",true);adventureVisit_->artifact=item;return text;
+   }
+  }
+  if(o.amount==1000||o.amount==1500||o.amount==2000){
+   if(currentOwner()!=0){resources[Gold]=bounded(int64_t(resources[Gold])+o.amount);return finish("从宝箱获得金币。",true);}
+   if(o.pos!=hero.pos)return "英雄必须先抵达宝箱。";
+   scenarioRules["pendingTreasure"]=id;return "请选择金币或经验。";
+  }
+ }
  if(o.type==ObjectType::Artifact){if(o.sourceSubtype==0)hero.spellbook=true;hero.artifactIds.push_back(o.sourceSubtype);hero.artifacts.push_back(o.name);equipPickedArtifact(o.sourceSubtype);if(o.sourceClass==93)spell(*this,o.properties.value("spell",-1));return finish("获得"+o.name+"。",true);}
  if(o.type==ObjectType::MapEvent||o.sourceClass==6){if(o.visited&&o.properties.value("cancel_after_first_visit",0))return std::string{};if(o.properties.contains("affected_players")){const char*keys[]={"red","blue","tan","green","orange","purple","teal","pink"};int original=scenarioRules.value("originalPlayer",0);int player=actingOwner==0?original:actingOwner<=original?actingOwner-1:actingOwner;if(!o.properties["affected_players"].value(keys[player],false))return std::string{};}if(actingOwner!=0&&!o.properties.value("applies_to_computer",1))return std::string{};if(!rewardFits(*this,o.properties))return finish("资源不足或部队栏位不足，尚未触发这项交换/奖励。",false,false);eventReward(*this,o.properties);return finish(o.properties.value("message",o.properties.value("guardians",Json::object()).value("message",std::string{})).empty()?"触发地图事件并领取奖励。":o.properties.value("message",o.properties.value("guardians",Json::object()).value("message",std::string{})),o.sourceClass==6||o.properties.value("cancel_after_first_visit",0)!=0,o.sourceClass==6||o.properties.value("cancel_after_first_visit",0)!=0);}
  if(o.type==ObjectType::Site){
@@ -87,7 +134,18 @@ std::optional<std::string> Game::importedVisit(int id){
  }
  return {};
 }
-void Game::triggerMapEvents(){std::vector<int>ids;for(const auto&o:objects)if(o.level==mapLevel&&o.pos==hero.pos&&o.type==ObjectType::MapEvent&&!o.visited)ids.push_back(o.id);for(int id:ids){if(battle)break;importedVisit(id);}}
+void Game::triggerMapEvents(){
+ if(pendingTreasure())return;
+ std::vector<int> ids;
+ for(const auto& o:objects)if(o.level==mapLevel&&o.pos==hero.pos&&o.type==ObjectType::MapEvent&&!o.visited)ids.push_back(o.id);
+ if(ids.empty())return;
+ const auto remember=[&]{
+  if(actingOwner||!adventureVisit_)return;
+  adventureVisitQueue_.push_back(std::move(*adventureVisit_));adventureVisit_.reset();
+ };
+ remember();
+ for(int id:ids){if(battle)break;importedVisit(id);remember();}
+}
 void Game::checkScenarioVictory(){
  if(!imported()||result||actingOwner!=0)return;if(!activeHeroId&&!hasTown()){result=-1;message("所有城镇和英雄均已失去。任务失败。");return;}const auto&loss=scenarioRules["additional"]["loss_condition"];int lossType=loss.value("type",255),lossTarget=scenarioRules.value("lossTarget",0);bool lost=lossType==2&&day>loss.value("details",Json::object()).value("days",100000);if(lossTarget&&lossType==0){auto*o=objectById(lossTarget);lost=!o||o->owner!=0;}if(lossTarget&&lossType==1&&scenarioRules.value("lossTargetWasOwned",false))lost=!heroes.contains(lossTarget);if(lost){result=-1;message("触发地图设定的失败条件。");return;}const auto&v=scenarioRules["additional"]["victory_condition"];int type=v.value("type",255);const auto&d=v.value("details",Json::object());bool win=false;
  auto allDefeated=[&]{return std::none_of(objects.begin(),objects.end(),[](const auto&o){return o.owner>0&&(o.type==ObjectType::Town||o.type==ObjectType::EnemyHero);});};

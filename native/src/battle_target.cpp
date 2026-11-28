@@ -18,7 +18,7 @@ bool Desktop::combatBodyContains(const CombatStack&unit,Point point){
  auto file=animation["pages"][f["page"].get<int>()]["file"].get<std::string>();
  int sx=f["rect"][0],sy=f["rect"][1];auto key="#combat-hit#"+file+":"+std::to_string(sx)+":"+std::to_string(sy)+":"+std::to_string(w)+":"+std::to_string(h);
  auto it=masks_.find(key);if(it==masks_.end()){
-  auto*surface=readSurface(file,false,false);if(!surface)return false;
+  auto*surface=readSurface(file,false);if(!surface)return false;
   PixelMask mask{w,h,std::vector<uint8_t>(size_t(w)*h)};
   for(int row=0;row<h;row++)for(int col=0;col<w;col++)mask.pixels[size_t(row)*w+col]=static_cast<Uint8*>(surface->pixels)[(sy+row)*surface->pitch+(sx+col)*4+3]>=192;
   SDL_FreeSurface(surface);it=masks_.emplace(key,std::move(mask)).first;

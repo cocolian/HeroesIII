@@ -16,7 +16,7 @@ SDL_Texture* Desktop::buildingArtworkTexture(const nlohmann::json&asset,const nl
  std::string cache="redrawn-building:"+file;SDL_Texture*texture=nullptr;
  if(auto found=enhanced_.find(cache);found!=enhanced_.end()){found->second.used=++artUse_;texture=found->second.texture;}
  else{
-  auto*surface=readSurface(file,false,false);if(!surface)return nullptr;int w=surface->w,h=surface->h;if(int64_t(w)*h>16777216){SDL_FreeSurface(surface);return nullptr;}
+  auto*surface=readSurface(file,false);if(!surface)return nullptr;int w=surface->w,h=surface->h;if(int64_t(w)*h>16777216){SDL_FreeSurface(surface);return nullptr;}
   std::vector<Rgba> pixels(size_t(w)*h);SDL_LockSurface(surface);for(int y=0;y<h;y++)std::memcpy(pixels.data()+size_t(y)*w,static_cast<Uint8*>(surface->pixels)+y*surface->pitch,size_t(w)*4);SDL_UnlockSurface(surface);SDL_FreeSurface(surface);
   auto corrected=extendArtworkEdgeColors(pixels,w,h);auto*clean=SDL_CreateRGBSurfaceWithFormatFrom(corrected.data(),w,h,32,w*4,SDL_PIXELFORMAT_RGBA32);texture=cacheArtwork(cache,clean);SDL_FreeSurface(clean);if(!texture)return nullptr;
  }
@@ -31,7 +31,7 @@ bool Desktop::redrawnTownBuilding(const TownLayer&layer){
 SDL_Texture* Desktop::originalTownClothTexture(const std::string&key,int index,const std::vector<SDL_Rect>&regions){
  std::string cache="original-cloth:"+key+"#"+std::to_string(index);if(auto found=enhanced_.find(cache);found!=enhanced_.end()){found->second.used=++artUse_;return found->second.texture;}
  const auto&animation=demo_["def"][key];const auto&frames=animation["groups"]["0"];int width=frames[0]["canvas"][0],height=frames[0]["canvas"][1];std::vector<Rgba>pixels(size_t(width)*height);
- auto compose=[&](int frameIndex){const auto&f=frames[frameIndex];auto*source=readSurface(animation["pages"][f["page"].get<int>()]["file"].get<std::string>(),false,false);if(!source)return false;SDL_LockSurface(source);int sx=f["rect"][0],sy=f["rect"][1],w=f["rect"][2],h=f["rect"][3],left=f["offset"][0],top=f["offset"][1];
+ auto compose=[&](int frameIndex){const auto&f=frames[frameIndex];auto*source=readSurface(animation["pages"][f["page"].get<int>()]["file"].get<std::string>(),false);if(!source)return false;SDL_LockSurface(source);int sx=f["rect"][0],sy=f["rect"][1],w=f["rect"][2],h=f["rect"][3],left=f["offset"][0],top=f["offset"][1];
   for(int y=0;y<h;y++)for(int x=0;x<w;x++){Rgba a{};std::memcpy(&a,static_cast<Uint8*>(source->pixels)+(sy+y)*source->pitch+(sx+x)*4,4);auto&b=pixels[size_t(top+y)*width+left+x];if(a.a==255){b=a;continue;}if(!a.a)continue;int denominator=a.a*255+b.a*(255-a.a);auto channel=[&](int c,int d){return uint8_t((c*a.a*255+d*b.a*(255-a.a)+denominator/2)/denominator);};b={channel(a.r,b.r),channel(a.g,b.g),channel(a.b,b.b),uint8_t((denominator+127)/255)};}
   SDL_UnlockSurface(source);SDL_FreeSurface(source);return true;};
  if(!compose(0)||(index&&!compose(index)))return nullptr;
@@ -72,7 +72,7 @@ bool Desktop::redrawnBackground(const std::string&key,SDL_Rect field){
   for(const auto&strip:asset["strips"]){
    std::string file=strip.at("file").get<std::string>();float start=strip.at("x").get<float>(),width=strip.at("width").get<float>();
    if(!safe(file)||!std::isfinite(start)||!std::isfinite(width)||start<0||width<=0||start+width>1.001f)return false;
-   auto*surface=readSurface(file,false,false);if(!surface)return false;Raster r{surface->w,surface->h,std::vector<Rgba>(size_t(surface->w)*surface->h)};SDL_LockSurface(surface);for(int y=0;y<r.h;y++)std::memcpy(r.pixels.data()+size_t(y)*r.w,static_cast<Uint8*>(surface->pixels)+y*surface->pitch,size_t(r.w)*4);SDL_UnlockSurface(surface);SDL_FreeSurface(surface);
+   auto*surface=readSurface(file,false);if(!surface)return false;Raster r{surface->w,surface->h,std::vector<Rgba>(size_t(surface->w)*surface->h)};SDL_LockSurface(surface);for(int y=0;y<r.h;y++)std::memcpy(r.pixels.data()+size_t(y)*r.w,static_cast<Uint8*>(surface->pixels)+y*surface->pitch,size_t(r.w)*4);SDL_UnlockSurface(surface);SDL_FreeSurface(surface);
    rasters.push_back(std::move(r));files.push_back(file);starts.push_back(start);widths.push_back(width);
   }
   if(starts.front()>.001f||starts.back()+widths.back()<.999f)return false;

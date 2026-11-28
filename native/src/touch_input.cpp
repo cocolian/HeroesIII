@@ -6,34 +6,124 @@
 #include <stdexcept>
 
 namespace h3 {
+namespace {
+constexpr Uint32 HoldDelay=550;
+constexpr int HoldSlop=9;
+bool contains(SDL_Rect rect,Point point){
+ SDL_Point p{point.x,point.y};return SDL_PointInRect(&p,&rect);
+}
+}
 void Desktop::cancelPointer(bool clearTouch){
  restoreSystemCursor();rightHelp_=false;hintText_.clear();
  mouseLeftDown_=minimapDragging_=marketDragging_=recruitDragging_=drag_=false;
  pressedButton_=-1;armyDrag_.reset();optionsDragging_=-1;nativePointer_.reset();
  battleTouch_.reset();
- if(clearTouch){touchPoints_.clear();touchPrimary_.reset();touchPinching_=false;touchDistance_=0;}
+ if(clearTouch){
+  touchPoints_.clear();touchPrimary_.reset();touchMoved_=touchHeld_=touchPinching_=false;
+  touchDistance_=0;touchMidpoint_.reset();
+ }
+}
+bool Desktop::touchSplitTarget(Point p)const{
+ if(sourceSlot_<0)return false;
+ std::optional<std::pair<bool,int>> target;
+ if(scene==Scene::Town)target=townArmyAt(p);
+ if(scene==Scene::Army){
+  for(bool garrison:{false,true}){
+   if(garrison&&!garrisonObject_&&!game.visiting()&&armyReturn_!=Scene::Town)continue;
+   for(int slot=0;slot<ArmySlots;++slot)
+    if(contains({70+slot*76,garrison?287:170,72,65},p))target=std::pair{garrison,slot};
+  }
+ }
+ return target&&*target!=std::pair{sourceGarrison_,sourceSlot_};
+}
+void Desktop::updateTouchHold(Uint32 now){
+ if(!touchPrimary_||touchPinching_||touchMoved_||touchHeld_||scene!=touchScene_||
+    background_||Uint32(now-touchStarted_)<HoldDelay)return;
+ if(minimapDragging_||marketDragging_||recruitDragging_||optionsDragging_>=0)return;
+ auto p=touchOrigin_;
+ if(p.x<0||p.y<0||touchSplitTarget(p))return;
+ // A long press replaces the primary click: it must never confirm a route,
+ // activate a building or attack the unit being inspected on release.
+ cancelPointer(false);
+ touchHeld_=true;
+ SDL_Event right{};right.type=SDL_MOUSEBUTTONDOWN;right.button.button=SDL_BUTTON_RIGHT;
+ right.button.x=p.x;right.button.y=p.y;handleEvent(right);
 }
 void Desktop::touchEvent(const SDL_TouchFingerEvent& e){
  int width=0,height=0;SDL_GetWindowSize(window_,&width,&height);
+ if(width<=0||height<=0)return;
  Point raw{std::clamp(int(std::lround(e.x*width)),0,width-1),std::clamp(int(std::lround(e.y*height)),0,height-1)};
+ Point p=windowPoint(raw);
  if(e.type==SDL_FINGERDOWN){
   touchPoints_[e.fingerId]=raw;
-  if(touchPoints_.size()==1&&!touchPinching_){touchPrimary_=e.fingerId;touchOrigin_=raw;touchStarted_=e.timestamp;}
-  else{cancelPointer(false);touchPrimary_.reset();touchPinching_=true;touchDistance_=0;}
+  if(touchPoints_.size()==1&&!touchPinching_){
+   touchPrimary_=e.fingerId;touchOrigin_=p;touchStarted_=e.timestamp;touchScene_=scene;
+   touchMoved_=touchHeld_=false;
+  }else{
+   cancelPointer(false);touchPrimary_.reset();touchPinching_=true;touchDistance_=0;
+   touchMidpoint_.reset();
+   if(touchPoints_.size()==2&&scene==Scene::Adventure&&touchScene_==scene&&
+      std::all_of(touchPoints_.begin(),touchPoints_.end(),[&](const auto& finger){
+       return contains(adventureMapRect(),windowPoint(finger.second));
+      }))touchMidpoint_=std::array<float,2>{};
+  }
  }else{
   auto found=touchPoints_.find(e.fingerId);if(found==touchPoints_.end())return;found->second=raw;
  }
  if(touchPinching_){
-  if(touchPoints_.size()==2&&scene==Scene::Adventure){
-   auto a=touchPoints_.begin(),b=std::next(a);double distance=std::hypot(a->second.x-b->second.x,a->second.y-b->second.y);
-   if(e.type==SDL_FINGERMOTION&&touchDistance_>1&&distance>1)zoom_=std::clamp(float(zoom_*std::clamp(distance/touchDistance_,.8,1.25)),.65f,1.8f);
-   touchDistance_=distance;
+  if(touchPoints_.size()==2&&scene==Scene::Adventure&&touchMidpoint_&&e.type!=SDL_FINGERUP){
+   auto first=touchPoints_.begin(),second=std::next(first);
+   auto a=windowPoint(first->second),b=windowPoint(second->second);
+   if(a.x>=0&&a.y>=0&&b.x>=0&&b.y>=0){
+    double distance=std::hypot(a.x-b.x,a.y-b.y);
+    auto map=adventureMapRect();
+    std::array<float,2> midpoint{(a.x+b.x)*.5f-map.x-map.w/2,(a.y+b.y)*.5f-map.y-map.h/2};
+    if(e.type==SDL_FINGERMOTION&&touchDistance_>1&&distance>1){
+     const auto camera=mapCamera();const auto previousZoom=zoom_;
+     zoom_=std::clamp(float(zoom_*(distance/touchDistance_)),.65f,1.8f);
+     camX_=camera[0]+(*touchMidpoint_)[0]/(32*previousZoom)-midpoint[0]/(32*zoom_);
+     camY_=camera[1]+(*touchMidpoint_)[1]/(32*previousZoom)-midpoint[1]/(32*zoom_);
+     const auto clamped=mapCamera();camX_=clamped[0];camY_=clamped[1];
+    }
+    touchDistance_=distance;touchMidpoint_=midpoint;
+   }
   }
-  if(e.type==SDL_FINGERUP){touchPoints_.erase(e.fingerId);if(touchPoints_.empty()){touchPinching_=false;touchDistance_=0;}}
+  if(e.type==SDL_FINGERUP){
+   touchPoints_.erase(e.fingerId);touchMidpoint_.reset();touchDistance_=0;
+   if(touchPoints_.empty())touchPinching_=false;
+  }
   return;
  }
  if(!touchPrimary_||*touchPrimary_!=e.fingerId)return;
- Point p=windowPoint(raw);
+ auto release=[&]{
+  touchPoints_.erase(e.fingerId);touchPrimary_.reset();touchHeld_=touchMoved_=false;
+  mouseX_=mouseY_=-1;
+ };
+ if(scene!=touchScene_&&!touchHeld_){
+  cancelPointer(false);
+  touchHeld_=true;
+  if(e.type==SDL_FINGERUP)release();
+  return;
+ }
+ touchMoved_|=std::hypot(p.x-touchOrigin_.x,p.y-touchOrigin_.y)>HoldSlop;
+ if(e.type!=SDL_FINGERDOWN)updateTouchHold(e.timestamp);
+ if(touchHeld_){
+  if(touchMoved_||scene!=touchScene_||e.type==SDL_FINGERUP){rightHelp_=false;hintText_.clear();}
+  if(e.type==SDL_FINGERUP)release();
+  return;
+ }
+ // Match finger-scroll direction for paged content without turning a swipe
+ // into a tap on the row that happened to be under the release position.
+ const bool scrollable=(scene==Scene::Maps&&contains({30,82,310,348},touchOrigin_))||
+                       (scene==Scene::Visit&&contains({194,212,412,148},touchOrigin_));
+ if(scrollable&&touchMoved_&&e.type==SDL_FINGERUP){
+  const int dx=p.x-touchOrigin_.x,dy=p.y-touchOrigin_.y;
+  cancelPointer(false);
+  if(std::abs(dy)>=42&&std::abs(dy)>std::abs(dx)){
+   SDL_Event wheel{};wheel.type=SDL_MOUSEWHEEL;wheel.wheel.y=dy<0?-1:1;handleEvent(wheel);
+  }
+  release();return;
+ }
  if(e.type==SDL_FINGERDOWN&&scene==Scene::Battle&&game.battle&&
     !battleMotion_.active()&&!autoCombat_&&game.battle->tacticsTeam<0&&
     pendingSpell_<0&&!pendingCreature_){
@@ -51,9 +141,7 @@ void Desktop::touchEvent(const SDL_TouchFingerEvent& e){
   if(e.type==SDL_FINGERUP){
    auto captured=press;
    battleTouch_.reset();
-   touchPoints_.erase(e.fingerId);
-   touchPrimary_.reset();
-   mouseX_=mouseY_=-1;
+   release();
    const auto* actor=game.current();
    if(!captured.dragged&&scene==Scene::Battle&&game.battle&&actor&&
       actor->id==captured.actor&&game.battle->round==captured.round&&
@@ -68,13 +156,12 @@ void Desktop::touchEvent(const SDL_TouchFingerEvent& e){
   return;
  }
  SDL_Event mouse{};
- bool held=e.type==SDL_FINGERUP&&Uint32(e.timestamp-touchStarted_)>=550&&std::hypot(raw.x-touchOrigin_.x,raw.y-touchOrigin_.y)<9;
- auto previous=pointerModifiers_;pointerModifiers_=held&&(scene==Scene::Army||scene==Scene::Town)?KMOD_SHIFT:KMOD_NONE;
+ bool split=e.type==SDL_FINGERUP&&!touchMoved_&&Uint32(e.timestamp-touchStarted_)>=HoldDelay&&touchSplitTarget(touchOrigin_);
+ auto previous=pointerModifiers_;pointerModifiers_=split?KMOD_SHIFT:KMOD_NONE;
  if(e.type==SDL_FINGERMOTION){mouse.type=SDL_MOUSEMOTION;mouse.motion.x=p.x;mouse.motion.y=p.y;}
  else{mouse.type=e.type==SDL_FINGERDOWN?SDL_MOUSEBUTTONDOWN:SDL_MOUSEBUTTONUP;mouse.button.button=SDL_BUTTON_LEFT;mouse.button.x=p.x;mouse.button.y=p.y;}
- if(held&&scene==Scene::Battle&&(pendingSpell_>=0||pendingCreature_)){cancelPointer(false);mouse.type=SDL_MOUSEBUTTONDOWN;mouse.button.button=SDL_BUTTON_RIGHT;}
  handleEvent(mouse);pointerModifiers_=previous;
- if(e.type==SDL_FINGERUP){touchPoints_.erase(e.fingerId);touchPrimary_.reset();mouseX_=mouseY_=-1;}
+ if(e.type==SDL_FINGERUP)release();
 }
 void Desktop::touchRenderTests(const std::filesystem::path& directory){
  auto check=[](bool ok,const char*message){if(!ok)throw std::runtime_error(message);};
@@ -87,9 +174,75 @@ void Desktop::touchRenderTests(const std::filesystem::path& directory){
  for(int step=0;step<30&&marching_;step++){fixedAnimationTime_=*fixedAnimationTime_+10000;tick();}
  check(game.hero.pos==Point{7,21}&&game.resources[Gold]==11500,"Touch exploration/chest pickup failed");
  auto state=game.toJson();route_.clear();destination_.reset();render();auto map=adventureMapRect();Point start{map.x+map.w/2,map.y+map.h/2};auto camera=mapCamera();finger(SDL_FINGERDOWN,1,start);finger(SDL_FINGERUP,1,{start.x-64,start.y});render();check(!drag_&&!mouseLeftDown_&&std::abs(mapCamera()[0]-camera[0])>.5&&game.toJson()==state,"Touch final release did not pan map cleanly");
+ camX_=10.5f;camY_=12.5f;
+ Point mine{};const Object* visibleMine=nullptr;
+ for(const auto& object:game.objects)if(object.type==ObjectType::Mine){
+  camX_=object.pos.x+.5f;camY_=object.pos.y+.5f;
+  const auto candidate=mapScreen(object.pos);
+  if(adventureObjectAt(candidate)==&object){mine=candidate;visibleMine=&object;break;}
+ }
+ check(visibleMine!=nullptr,"Touch map inspection needs a visible mine");
+ const auto mineName=visibleMine->name;
+ finger(SDL_FINGERDOWN,1,raw(mine));updateTouchHold(time+HoldDelay-1);render();
+ check(!rightHelp_&&!hintBounds_,"Map inspection opened before hold threshold");
+ updateTouchHold(time+HoldDelay);render();
+ check(rightHelp_&&hintBounds_&&hintText_.starts_with(mineName)&&hintText_.find("每日 +")!=std::string::npos,
+       "Holding a mine did not show its name, owner and production while pressed");
+ check(screenshot(directory/"touch-map-object-info.png"),"Touch map inspection screenshot failed");
+ finger(SDL_FINGERUP,1,raw(mine),HoldDelay+50);render();
+ check(!rightHelp_&&!hintBounds_&&route_.empty()&&!destination_&&game.toJson()==state,"Map inspection release changed gameplay");
+ auto minePos=visibleMine->pos;
+ game.tile(minePos)->seen=false;
+ check(contextHintAt(mine)=="未探索","Context help revealed an unseen object");
+ game.tile(minePos)->seen=true;
  auto mini=adventureMinimapRect();finger(SDL_FINGERDOWN,1,{mini.x+mini.w/4,mini.y+mini.h/4});finger(SDL_FINGERUP,1,{mini.x+mini.w*3/4,mini.y+mini.h*3/4});check(!minimapDragging_,"Touch minimap retained capture");
- finger(SDL_FINGERDOWN,1,start);finger(SDL_FINGERDOWN,2,{start.x+100,start.y});float z=zoom_;finger(SDL_FINGERMOTION,2,{start.x+120,start.y});finger(SDL_FINGERUP,1,start);finger(SDL_FINGERUP,2,{start.x+120,start.y});check(zoom_>z&&touchPoints_.empty()&&!drag_&&!mouseLeftDown_&&game.toJson()==state,"Pinch triggered a map click or did not zoom");
+ camX_=18;camY_=14;
+ const auto left=raw({start.x-35,start.y}),right=raw({start.x+105,start.y}),out=raw({start.x+175,start.y});
+ auto worldX=[&](Point a,Point b){
+  return mapCamera()[0]+((a.x+b.x)*.5f-map.x-map.w/2)/(32*zoom_);
+ };
+ auto anchor=worldX(windowPoint(left),windowPoint(right));
+ finger(SDL_FINGERDOWN,1,left);finger(SDL_FINGERDOWN,2,right);float z=zoom_;finger(SDL_FINGERMOTION,2,out);
+ check(std::abs(worldX(windowPoint(left),windowPoint(out))-anchor)<.02,"Pinch moved the map point under the fingers");
+ finger(SDL_FINGERUP,1,left);finger(SDL_FINGERMOTION,2,right);finger(SDL_FINGERUP,2,right);
+ check(zoom_>z&&touchPoints_.empty()&&!drag_&&!mouseLeftDown_&&game.toJson()==state,"Pinch triggered a map click or did not zoom");
+ z=zoom_;auto mapFinger=raw(start),hudFinger=raw({mini.x+mini.w/2,mini.y+mini.h/2});
+ finger(SDL_FINGERDOWN,1,mapFinger);finger(SDL_FINGERDOWN,2,hudFinger);
+ finger(SDL_FINGERMOTION,2,{hudFinger.x,hudFinger.y+30});
+ finger(SDL_FINGERUP,2,hudFinger);finger(SDL_FINGERUP,1,mapFinger);
+ check(zoom_==z&&!destination_&&game.toJson()==state,"Pinch started on HUD altered map zoom or route");
  toastUntil_=0;render();check(screenshot(directory/"touch-ipad-mini-map.png"),"Touch map screenshot failed");
+ game=Game::create();scene=Scene::Town;render();
+ Point building{-1,-1};
+ for(int y=20;y<370&&building.x<0;y+=3)for(int x=20;x<780;x+=3)
+  if(townLayerAt({x,y})>=0&&!contextHintAt({x,y}).empty()){building={x,y};break;}
+ check(building.x>=0,"Touch town inspection needs a visible building");
+ auto townBefore=game.toJson();
+ finger(SDL_FINGERDOWN,1,raw(building));updateTouchHold(time+HoldDelay);render();
+ check(rightHelp_&&hintBounds_&&scene==Scene::Town,"Holding a building opened its action instead of its information");
+ check(screenshot(directory/"touch-town-building-info.png"),"Touch town inspection screenshot failed");
+ finger(SDL_FINGERUP,1,raw(building),HoldDelay+50);render();
+ check(scene==Scene::Town&&!rightHelp_&&!hintBounds_&&game.toJson()==townBefore,"Town inspection release activated a building");
+ scene=Scene::Maps;selectMap(0);render();
+ auto listStart=raw({150,330}),listEnd=raw({152,135});
+ finger(SDL_FINGERDOWN,1,listStart);finger(SDL_FINGERMOTION,1,listEnd);finger(SDL_FINGERUP,1,listEnd);
+ check(mapPage_==1&&selectedMap_==0&&!mouseLeftDown_,"Upward map-list swipe selected a row or failed to page");
+ render();finger(SDL_FINGERDOWN,1,listEnd);finger(SDL_FINGERUP,1,listStart);
+ check(mapPage_==0&&selectedMap_==0,"Downward map-list swipe selected a row or failed to page");
+ visitPopup_=AdventureVisit{ObjectType::Site,"事件","第一行\n第二行\n第三行\n第四行\n第五行\n第六行"};
+ scene=Scene::Visit;visitPage_=0;render();
+ auto noteStart=raw({390,340}),noteEnd=raw({391,220});
+ finger(SDL_FINGERDOWN,1,noteStart);finger(SDL_FINGERUP,1,noteEnd);render();
+ check(visitPage_==1&&scene==Scene::Visit&&visitPopup_,"Swiping the visit text dismissed it or failed to page");
+ visitPopup_.reset();
+ game=Game::create();game.hero.artifactIds.push_back(7);game.equipPickedArtifact(7);
+ scene=Scene::Hero;render();auto heroBefore=game.toJson();
+ Point sword{399,159};
+ finger(SDL_FINGERDOWN,1,raw(sword));updateTouchHold(time+HoldDelay);render();
+ check(rightHelp_&&hintBounds_&&hintText_.find("攻击 +2")!=std::string::npos,"Equipped artifact did not expose its actual modifier");
+ check(screenshot(directory/"touch-equipped-artifact-info.png"),"Touch equipment inspection screenshot failed");
+ finger(SDL_FINGERUP,1,raw(sword),HoldDelay+50);render();
+ check(scene==Scene::Hero&&game.toJson()==heroBefore,"Long press removed a hero's equipment");
  game=Game::create();scene=Scene::Army;armyReturn_=Scene::Adventure;sourceSlot_=-1;render();tap({80,195});render();tap({320,195},650);check(scene==Scene::Split&&splitAmount_==14,"Long press did not open touch army splitting");toastUntil_=0;render();check(screenshot(directory/"touch-split.png"),"Touch split screenshot failed");key(SDLK_ESCAPE,KMOD_NONE);
  game=Game::create();game.hero.spellbook=true;game.hero.spells[MagicArrow]=true;game.startBattle(15);scene=Scene::Battle;pendingSpell_=MagicArrow;battleMotion_.clear();render();int mana=game.hero.mana;tap({400,300},650);check(pendingSpell_<0&&game.hero.mana==mana,"Touch hold failed to cancel spell without payment");toastUntil_=0;render();check(screenshot(directory/"touch-cancel-spell.png"),"Touch spell cancel screenshot failed");
 
@@ -122,6 +275,14 @@ void Desktop::touchRenderTests(const std::filesystem::path& directory){
  int hp = prepareAttack(Pikeman, {7,5});
  auto plate = enemyPlate({7,5});
  check(battleHexAt(plate) != Point{7,5}, "Touch attack fixture must hit a neighboring hex");
+ auto battleBefore=game.toJson();
+ finger(SDL_FINGERDOWN,1,raw(plate));updateTouchHold(time+HoldDelay);render();
+ check(rightHelp_&&hintBounds_&&hintText_.find(Units[Skeleton].name)!=std::string::npos,
+       "Holding an enemy stack did not show creature information");
+ check(screenshot(directory/"touch-battle-creature-info.png"),"Touch battle inspection screenshot failed");
+ finger(SDL_FINGERUP,1,raw(plate),HoldDelay+50);render();
+ check(!rightHelp_&&!hintBounds_&&!battleMotion_.active()&&game.toJson()==battleBefore,
+       "Battle inspection spent an action or attacked on release");
  tap(plate);
  check(game.battle->units[1].hp < hp && battleMotion_.active(),
        "Tapping the enemy count moved instead of attacking");
@@ -161,7 +322,7 @@ void Desktop::touchRenderTests(const std::filesystem::path& directory){
 
  finger(SDL_FINGERDOWN,1,raw({400,300}));SDL_Event lost{};lost.type=SDL_WINDOWEVENT;lost.window.event=SDL_WINDOWEVENT_FOCUS_LOST;handleEvent(lost);finger(SDL_FINGERUP,1,raw({400,300}));check(!mouseLeftDown_&&touchPoints_.empty(),"Focus loss retained touch capture");
  marching_=true;SDL_Event background{};background.type=SDL_APP_WILLENTERBACKGROUND;handleEvent(background);check(background_&&!marching_&&touchPoints_.empty(),"Background did not pause interaction");background.type=SDL_APP_DIDENTERFOREGROUND;handleEvent(background);check(!background_,"Foreground did not resume frames");
- std::ofstream(directory/"touch-layout-audit.json")<<nlohmann::json{{"target","iPad mini 7"},{"windowPoints",{1133,744}},{"nativeDeviceTested",false},{"hostSyntheticTouch",true},{"newGameAndChest",true},{"finalReleaseMapPan",true},{"minimapRelease",true},{"pinchDoesNotClick",true},{"longPressSplit",true},{"longPressCancelSpell",true},{"countTapAttacks",true},{"rangedTapWithDriftAttacks",true},{"dragAwayDoesNotAttack",true},{"unreachableTapReportsRestriction",true},{"creatureCastDoesNotCoverEnemies",true},{"castModeResetsAfterAction",true},{"focusLossRelease",true},{"backgroundForeground",true}}.dump(2)<<'\n';
+ std::ofstream(directory/"touch-layout-audit.json")<<nlohmann::json{{"target","iPad mini 7"},{"windowPoints",{1133,744}},{"nativeDeviceTested",false},{"hostSyntheticTouch",true},{"newGameAndChest",true},{"finalReleaseMapPan",true},{"minimapRelease",true},{"pinchDoesNotClick",true},{"pinchKeepsMidpoint",true},{"pinchExcludesHUD",true},{"mapObjectLongPress",true},{"unseenObjectNotRevealed",true},{"townBuildingLongPress",true},{"battleStackLongPress",true},{"mapListSwipeDoesNotSelect",true},{"longPressSplit",true},{"longPressCancelSpell",true},{"countTapAttacks",true},{"rangedTapWithDriftAttacks",true},{"dragAwayDoesNotAttack",true},{"unreachableTapReportsRestriction",true},{"creatureCastDoesNotCoverEnemies",true},{"castModeResetsAfterAction",true},{"focusLossRelease",true},{"backgroundForeground",true}}.dump(2)<<'\n';
  cancelPointer();game=Game::create();scene=Scene::Town;fixedAnimationTime_=0;zoom_=1;sourceSlot_=-1;pendingSpell_=-1;SDL_SetWindowSize(window_,oldW,oldH);
 }
 }

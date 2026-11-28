@@ -163,7 +163,7 @@ std::string Game::cast(int spell,Point point,Point sacrifice) {
  }
  auto targets=spellTargets(spell,point);if(targets.empty())return "没有可受此法术影响的部队";
  int active=current()->id,mastery=spellMastery(spell),raw=casterPower()*def.power+def.values[mastery];
- casterMana()-=cost;int channel=0;for(const auto&u:combat.units)if(u.hp>0&&u.team!=spellTeam_)channel=std::max(channel,creatureAbility(u.unit).channel);if(channel&&combatHero(1-spellTeam_)){int&receiving=spellTeam_?hero.mana:combat.defenderMana;receiving=std::min(1000000,receiving+cost*channel/100);}casterRound()=combat.round;emit({GameEventType::SpellCast,-1,spell,point});combat.log.push_back((spellTeam_==1?std::string("对方英雄"):hero.name)+"施放"+def.name+(spellMass(spell)?"（群体）。":"。"));
+ casterMana()-=cost;int channel=0;for(const auto&u:combat.units)if(u.hp>0&&u.team!=spellTeam_)channel=std::max(channel,creatureAbility(u.unit).channel);if(channel&&combatHero(1-spellTeam_)){int&receiving=spellTeam_?hero.mana:combat.defenderMana;receiving=std::min(1000000,receiving+cost*channel/100);}casterRound()=combat.round;emit({GameEventType::SpellCast,-1,spell,point});combat.log.push_back((spellTeam_==1?std::string("对方英雄"):heroDisplayName(hero))+"施放"+def.name+(spellMass(spell)?"（群体）。":"。"));
  std::vector<int>reflected;
  auto apply=[&](int id,int baseDamage){
   auto&target=*std::find_if(combat.units.begin(),combat.units.end(),[id](const auto&unit){return unit.id==id;});const auto&unit=Units[target.unit];

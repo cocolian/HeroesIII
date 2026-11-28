@@ -119,6 +119,42 @@ void Desktop::displayRenderTests(const std::filesystem::path& directory){
    toastAudit.push_back({{"scene",name},{"unobscuredPixels",{area.x,area.y,area.w,area.h}},{"messageActive",true}});
   }
  }
+ // Change one amount at a time and prove its rendered group stays centered in
+ // the right resource cell, even when the adventure canvas expands.
+ nlohmann::json hudSizes=nlohmann::json::array();
+ for(auto size:{Point{800,600},Point{1536,1009}}){
+  SDL_SetWindowSize(window_,size.x,size.y);game=Game::create();scene=Scene::Adventure;game.resources.fill(0);render();
+  const auto canvas=canvasLogicalSize();
+  const int width=canvas.x-200,y=canvas.y-22;
+  const int order[]={Wood,Mercury,Ore,Sulfur,Crystal,Gems,Gold};
+  auto footer=pixels({5,y,width,19});
+  for(int column=0;column<ResourceCount;++column){
+   game.resources[order[column]]=123456789;
+   render();auto updated=pixels({5,y,width,19});
+   const int left=int(std::round(column*width/ResourceCount*pixelScale_));
+   const int right=int(std::round((column+1)*width/ResourceCount*pixelScale_));
+   const int stride=int(width*pixelScale_);
+   int low=right,high=-1;
+   for(size_t i=0;i<updated.size();++i)if(updated[i]!=footer[i]){
+    const int x=int(i%stride);low=std::min(low,x);high=std::max(high,x);
+   }
+   check(low>=left&&high<right&&low<high,"A resource value changed the wrong column or rendered outside its cell");
+   check(std::abs((low+high)-(left+right))<24*pixelScale_,"Resource group drifted towards one edge of its cell");
+   game.resources[order[column]]=0;
+  }
+  game.resources={123456789,33,71,29,40,40,63};render();
+  check(screenshot(directory/("hud-resources-"+std::to_string(size.x)+".png")),"Resource strip capture failed");
+  const int dx=canvas.x-800,dy=canvas.y-600;
+  click({637+dx,432+dy},false);check(scene==Scene::Hero,"Active hero summary portrait did not open details");
+  scene=Scene::Adventure;render();click({637+dx,228},false);check(scene==Scene::Hero,"Hero-list portrait did not open active hero details");
+  hudSizes.push_back({{"canvas",{canvas.x,canvas.y}},{"allSevenResourcesInOwnCell",true},{"resourceGroupsCentered",true},{"portraitHitTargets",true}});
+ }
+ SDL_SetWindowSize(window_,800,600);game.hero.skills.fill(0);game.hero.xp=655;game.hero.mana=20;scene=Scene::Hero;render();
+ auto emptyLeft=pixels({83,284,44,44}),emptyRight=pixels({225,284,44,44});
+ game.hero.skills[Logistics]=1;game.hero.skills[Wisdom]=2;render();
+ check(pixels({83,284,44,44})!=emptyLeft&&pixels({225,284,44,44})!=emptyRight,"Secondary skills did not render in the two original slots");
+ check(screenshot(directory/"hud-hero-details.png"),"Hero details capture failed");
+ std::ofstream(directory/"hud-layout-audit.json")<<nlohmann::json{{"sizes",hudSizes},{"twoSkillColumns",true}}.dump(2)<<'\n';
  std::ofstream(directory/"message-layout-audit.json")<<toastAudit.dump(2)<<'\n';
  game=Game::create();sourceSlot_=-1;pendingSpell_=-1;
  SDL_SetWindowSize(window_,oldW,oldH);scene=Scene::Town;route_.clear();destination_.reset();marching_=false;mouseX_=mouseY_=-1;fixedAnimationTime_=0;

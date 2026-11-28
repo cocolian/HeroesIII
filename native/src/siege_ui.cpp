@@ -6,13 +6,101 @@
 #include <stdexcept>
 #include <iostream>
 namespace h3 {
+namespace {
+struct HeroAtlas { int first,count,columns; const char* portraits; const char* riders; };
+constexpr HeroAtlas HeroAtlases[]={
+ {0,6,3,"assets/hd/fengshen/portraits.jpg","assets/hd/fengshen/riders.png"},
+ {6,8,4,"assets/hd/fengshen/opening-portraits-a.png","assets/hd/fengshen/opening-riders-a.png"},
+ {14,5,3,"assets/hd/fengshen/opening-portraits-b.png","assets/hd/fengshen/opening-riders-b.png"}
+};
+const HeroAtlas* heroAtlas(int artwork){
+ for(const auto& atlas:HeroAtlases)
+  if(artwork>=atlas.first&&artwork<atlas.first+atlas.count)return &atlas;
+ return nullptr;
+}
+SDL_Rect heroAtlasCell(const HeroAtlas&atlas,int index,int width,int height){
+ const int col=index%atlas.columns,row=index/atlas.columns;
+ const int x=col*width/atlas.columns,y=row*height/2;
+ return {x,y,(col+1)*width/atlas.columns-x,(row+1)*height/2-y};
+}
+}
 void Desktop::heroPortrait(const Hero&hero,SDL_Rect dest){
+ const auto* appearance=preferOriginalHeroArt_?nullptr:heroAppearance(hero);
+ const auto* atlas=appearance?heroAtlas(appearance->artwork):nullptr;
+ if(atlas&&dest.w>0&&dest.h>0){
+  const auto* file=atlas->portraits;
+  const auto& sheet=image(file,false);
+  const auto cell=heroAtlasCell(*atlas,appearance->artwork-atlas->first,sheet.w,sheet.h);
+  const int cellW=cell.w,cellH=cell.h;
+  if(cellW&&cellH){
+   // Each face has a fixed point in the source portrait. Frame tighter in
+   // the roster, and leave room for the costume in large detail panels.
+   constexpr SDL_FPoint faces[]={
+    {.46f,.38f},{.50f,.36f},{.55f,.37f},{.52f,.37f},{.55f,.37f},{.56f,.39f},
+    {.54f,.40f},{.52f,.35f},{.60f,.34f},{.55f,.35f},{.51f,.39f},{.54f,.38f},{.53f,.35f},{.51f,.39f},
+    {.53f,.35f},{.55f,.39f},{.64f,.37f},{.53f,.38f},{.53f,.38f}
+   };
+   const auto face=faces[appearance->artwork];
+   const double framing=dest.h<=34?.70:dest.h<=72?.83:.95;
+   const int limitW=std::max(1,int(cellW*framing)),limitH=std::max(1,int(cellH*framing));
+   const int w=std::clamp(int(std::lround(double(limitH)*dest.w/dest.h)),1,limitW);
+   const int h=std::clamp(int(std::lround(double(limitW)*dest.h/dest.w)),1,limitH);
+   const int x=std::clamp(int(std::lround(face.x*cellW))-w/2,0,cellW-w);
+   const int y=std::clamp(int(std::lround(face.y*cellH+(dest.h>34?.06*cellH:0)))-h/2,0,cellH-h);
+   SDL_Rect source{cell.x+x,cell.y+y,w,h};
+   if(art(file,dest,source,false))return;
+  }
+ }
  bool small=dest.w<=48&&dest.h<=32;std::string prefix=small?"hps":"hpl";int id=hero.originalId;std::string suffix;
  if(id>=0&&id<128){const char*classes[]={"kn","cl","rn","dr","al","wz","hr","dm","dk","nc","ov","wl","br","bm","bs","wh"};suffix=classes[id/8];}
  else if(id>=128&&id<144){suffix=id<136?"pl":"el";id-=id<136?128:136;}
  else{switch(id){case 144:id=130;suffix="kn";break;case 146:id=128;suffix="qc";break;case 149:id=129;suffix="mk";break;case 155:id=131;suffix="dm";break;default:break;}}
  if(!suffix.empty()){auto number=std::to_string(id);if(originalImage(prefix+std::string(std::max(0,3-int(number.size())),'0')+number+suffix+".pcx",dest))return;}
  originalImage(small?"hps128qc.pcx":"hpl128qc.pcx",dest);
+}
+bool Desktop::heroRider(const Hero&hero,SDL_Rect dest,bool flip){
+ if(preferOriginalHeroArt_)return false;
+ const auto* appearance=heroAppearance(hero);
+ const auto* atlas=appearance?heroAtlas(appearance->artwork):nullptr;
+ if(!atlas||dest.w<=0||dest.h<=0)return false;
+ const auto* file=atlas->riders;
+ auto [at,inserted]=heroRiderCrops_.try_emplace(file,atlas->count);
+ auto& crops=at->second;
+ if(inserted){
+  if(auto* source=readSurface(file,false)){
+   if(SDL_LockSurface(source)==0){
+    for(size_t n=0;n<crops.size();++n){
+     const auto cell=heroAtlasCell(*atlas,int(n),source->w,source->h);
+     const int right=cell.x+cell.w,bottom=cell.y+cell.h;
+     int minX=right,minY=bottom,maxX=cell.x-1,maxY=cell.y-1;
+     int empty=0,covered=0;
+     for(int y=cell.y;y<bottom;++y){
+      const auto* row=static_cast<const Uint8*>(source->pixels)+y*source->pitch;
+      for(int x=cell.x;x<right;++x){
+       const auto alpha=row[x*4+3];
+       empty+=alpha<=4;
+       covered+=alpha>=224;
+       if(alpha<=24)continue;
+       minX=std::min(minX,x);minY=std::min(minY,y);
+       maxX=std::max(maxX,x);maxY=std::max(maxY,y);
+      }
+     }
+     const int area=cell.w*cell.h;
+     // Do not draw a flat matte or an empty tile over the game scene.
+     if(minX>maxX||minY>maxY||empty<area/20||covered<area/20)continue;
+     const int x=std::max(cell.x,minX-2),y=std::max(cell.y,minY-2);
+     crops[n]={x,y,std::min(right,maxX+3)-x,std::min(bottom,maxY+3)-y};
+    }
+    SDL_UnlockSurface(source);
+   }
+   SDL_FreeSurface(source);
+  }
+ }
+ const auto source=crops[appearance->artwork-atlas->first];
+ if(source.w<=0||source.h<=0)return false;
+ const double scale=std::min(dest.w/double(source.w),dest.h/double(source.h));
+ const int w=std::max(1,int(std::lround(source.w*scale))),h=std::max(1,int(std::lround(source.h*scale)));
+ return art(file,{dest.x+(dest.w-w)/2,dest.y+dest.h-h,w,h},source,false,flip);
 }
 bool Desktop::siegeArtwork(const Battle&b){
  if(!b.siege.fort)return false;static nlohmann::json artData;static bool loaded=false;if(!loaded){loaded=true;std::ifstream f(root_/"assets/demo/siege.json");if(f)f>>artData;}

@@ -8,22 +8,29 @@ void Desktop::hero(){
  if(!originalImage("heroscr4.pcx",{64,7,672,586}))art("references/hero-original.png",{0,0,800,600},{},false);
  const auto&h=game.hero;
  heroPortrait(game.hero,{82,27,58,64});button({82,27,58,64},"",[]{},true,true,heroSpecialtyDescription(game.hero));
- centerText(h.name,{145,28,218,38},22,GoldColor);centerText(std::to_string(h.level)+" 级 英雄",{145,65,218,25},12);
+ centerText(shownHeroName(h),{145,28,218,38},22,GoldColor);centerText(std::to_string(h.level)+" 级 英雄",{145,65,218,25},12);
  const char*labels[]={"攻击","防御","力量","知识"};const int values[]={game.primarySkill(0),game.primarySkill(1),game.primarySkill(2),game.primarySkill(3)};
  constexpr int primaryFrames[]={0,1,2,5};
  for(int i=0;i<4;i++){centerText(labels[i],{82+i*70,94,73,20},10,GoldColor);frame("pskil42.def",0,primaryFrames[i],{96+i*70,119,42,42});centerText(std::to_string(values[i]),{82+i*70,163,73,21},12);}
- frame("pskil42.def",0,4,{83,243,42,42});frame("pskil42.def",0,3,{239,243,42,42});
- text("经验 "+std::to_string(h.xp),131,243,11);text("下级 "+std::to_string(Game::experienceForLevel(h.level+1)),131,263,10);
- text("魔法值",287,243,11);text(std::to_string(h.mana)+" / "+std::to_string(game.maxMana()),287,263,11);
+ // The slots are painted into heroscr4. Anchor the icon and its labels
+ // to one cell, not to the primary-stat or morale/luck columns.
+ constexpr int leftIconX=83,rightIconX=225,statY=236;
+ auto detail=[&](int x,int icon,const std::string& title,const std::string& value,int valueSize){
+  frame("pskil42.def",0,icon,{x+1,statY+1,42,42});
+  text(title,x+48,statY+4,11);text(value,x+48,statY+24,valueSize);
+ };
+ detail(leftIconX,4,"经验 "+std::to_string(h.xp),"下级 "+std::to_string(Game::experienceForLevel(h.level+1)),10);
+ detail(rightIconX,3,"魔法值",std::to_string(h.mana)+" / "+std::to_string(game.maxMana()),11);
  int morale=game.armyMorale(),luck=game.armyLuck();frame("imrl42.def",0,3+morale,{96,190,42,38});frame("ilck42.def",0,3+luck,{240,190,42,38});
  centerText("士气 "+std::string(morale>0?"+":"")+std::to_string(morale),{142,194,76,25},11);centerText("幸运 "+std::to_string(luck),{285,194,76,25},11);
  // Classic secondary-skill indices are factual data from the pinned skill
  // catalog. Each has three mastery frames after three empty placeholders.
  const auto&originalSkill=OriginalSkillIcons;
  int slot=0;for(int skill=0;skill<SkillCount;skill++)if(h.skills[skill]){
-  int x=82+(slot%2)*156,y=290+(slot/2)*48;
+  int x=slot%2?rightIconX:leftIconX,y=statY+48+(slot/2)*48;
   frame("secskill.def",0,3+originalSkill[skill]*3+std::clamp(h.skills[skill]-1,0,2),{x,y,44,44});
-  text(SkillLevels[h.skills[skill]],x+49,y+5,10,Muted);text(SkillNames[skill],x+49,y+24,12,GoldColor);button({x,y,150,44},"",[]{},true,true,skillDescription(skill,h.skills[skill]));slot++;
+  text(SkillLevels[h.skills[skill]],x+48,y+5,10,Muted);text(SkillNames[skill],x+48,y+24,12,GoldColor);
+  button({x,y,137,44},"",[]{},true,true,skillDescription(skill,h.skills[skill]));slot++;
  }
  text("行动力 "+std::to_string(h.movement)+" / "+std::to_string(h.maxMovement),390,417,12,Muted);
  const std::pair<const char*,Point> equipment[]={
@@ -32,9 +39,10 @@ void Desktop::hero(){
   {"right_ring",{330,185}},{"left_ring",{499,232}},
   {"misc1",{315,60}},{"misc2",{365,60}},{"misc3",{544,67}},{"misc4",{544,114}},{"misc5",{544,286}}
  };
- for(const auto&[name,p]:equipment){SDL_Rect rect{64+p.x,7+p.y,44,44};auto at=h.equipmentSlots.find(name);int id=at==h.equipmentSlots.end()?-1:at->second;int lock=h.comboLocks.contains(name)?h.comboLocks.at(name):-1;if(lock>=0){frame("artifact.def",0,145,rect);}else if(id>=0)frame("artifact.def",0,id,rect);button(rect,"",[this,slot=std::string(name)]{say(heroArtifact_>=0?game.equipArtifact(heroArtifact_,slot):game.unequipArtifact(slot));heroArtifact_=-1;persist();},lock<0,true,lock>=0?artifactName(lock)+"占用此栏位；右键点击可拆卸":id>=0?artifactName(id)+"：点击卸下；右键组合或拆卸；选中背包宝物后点击此处替换":"空装备栏：先选背包中的宝物，再点击合适栏位装备");}
+ auto itemHint=[](int id,const std::string& action){auto effect=artifactEffectText(id);return artifactName(id)+(effect.empty()?"":"\n"+effect)+"\n"+action;};
+ for(const auto&[name,p]:equipment){SDL_Rect rect{64+p.x,7+p.y,44,44};auto at=h.equipmentSlots.find(name);int id=at==h.equipmentSlots.end()?-1:at->second;int lock=h.comboLocks.contains(name)?h.comboLocks.at(name):-1;if(lock>=0){frame("artifact.def",0,145,rect);}else if(id>=0)frame("artifact.def",0,id,rect);button(rect,"",[this,slot=std::string(name)]{say(heroArtifact_>=0?game.equipArtifact(heroArtifact_,slot):game.unequipArtifact(slot));heroArtifact_=-1;persist();},lock<0,true,lock>=0?artifactName(lock)+"占用此栏位；右键点击可拆卸":id>=0?itemHint(id,"点击卸下；选中背包宝物后点击此处替换。"):"空装备栏：先选背包中的宝物，再点击合适栏位装备");}
  auto backpack=h.artifactIds;for(int worn:h.wornArtifacts){auto at=std::find(backpack.begin(),backpack.end(),worn);if(at!=backpack.end())backpack.erase(at);}std::erase_if(backpack,[](int id){return id<7&&id!=2;});int pages=std::max(1,(int(backpack.size())+4)/5);heroArtifactPage_=std::clamp(heroArtifactPage_,0,pages-1);
- for(int i=0;i<5;++i){int index=heroArtifactPage_*5+i;if(index>=int(backpack.size()))break;int id=backpack[index];SDL_Rect rect{400+i*46,363,44,44};frame("artifact.def",0,id,rect);if(heroArtifact_==id)outline(rect,GoldColor);button(rect,"",[this,id]{if(id==2)say("携带圣杯进入己方城镇，即可建造圣杯建筑。");else heroArtifact_=id;},true,true,artifactName(id)+(id==2?"：携带进入己方城镇后建造圣杯建筑":"：选择后点击装备栏"));}
+ for(int i=0;i<5;++i){int index=heroArtifactPage_*5+i;if(index>=int(backpack.size()))break;int id=backpack[index];SDL_Rect rect{400+i*46,363,44,44};frame("artifact.def",0,id,rect);if(heroArtifact_==id)outline(rect,GoldColor);button(rect,"",[this,id]{if(id==2)say("携带圣杯进入己方城镇，即可建造圣杯建筑。");else heroArtifact_=id;},true,true,itemHint(id,id==2?"圣杯不能装备。":"选择后点击装备栏。"));}
  if(pages>1){button({379,367,18,32},"◀",[this]{--heroArtifactPage_;},heroArtifactPage_>0);button({634,367,18,32},"▶",[this]{++heroArtifactPage_;},heroArtifactPage_+1<pages);}
 
 

@@ -14,7 +14,7 @@
 #include <unordered_map>
 
 namespace h3 {
-enum class Scene {Menu,Adventure,Town,Build,Recruit,Army,Split,Hero,Spells,Battle,Level,Report,Help,Codex,Scenario,University,MageGuild,Market,BuildConfirm,Fort,Options,Outcome,Visit,Puzzle,Maps,Tavern,Journal,Meeting,Neutral,TownService,Overview,BattleExit,Necromancy,PortalChoice,WorldSurvey,Combination};
+enum class Scene {Menu,Adventure,Town,Build,Recruit,Army,Split,Hero,Spells,Battle,Level,Report,Help,Codex,Scenario,University,MageGuild,Market,BuildConfirm,Fort,Options,Outcome,Visit,Puzzle,Maps,Tavern,Journal,Meeting,Neutral,TownService,Overview,BattleExit,Necromancy,PortalChoice,WorldSurvey,Combination,Loading,Treasure};
 struct Button {
  SDL_Rect rect;std::function<void()> action;bool enabled=true;std::function<bool(Point)> hit;std::string hint;
  Button(SDL_Rect bounds,std::function<void()> callback,bool active=true,std::function<bool(Point)> shape={},std::string description={}):rect(bounds),action(std::move(callback)),enabled(active),hit(std::move(shape)),hint(std::move(description)){}
@@ -23,23 +23,30 @@ struct Button {
 struct Image {SDL_Texture* texture=nullptr;int w=0,h=0;};
 class Desktop {
 public:
- explicit Desktop(std::filesystem::path root,bool hidden=false,std::filesystem::path saveDirectory={},std::filesystem::path inputTrace={},bool startFullscreen=false);~Desktop();int run();void render();bool screenshot(const std::filesystem::path&);void renderTests(const std::filesystem::path&);void graphicsPreview(const std::filesystem::path&,bool townArtOnly=false);void displayPreview(const std::filesystem::path&);void interactionPreview(const std::filesystem::path&);void runtimePreview(const std::filesystem::path&);void siegePreview(const std::filesystem::path&,const std::filesystem::path&);void kingdomPreview(const std::filesystem::path&,const std::filesystem::path&);void scenarioPreview(const std::filesystem::path&);void pointerPreview(const std::filesystem::path&);
+ explicit Desktop(std::filesystem::path root,bool hidden=false,std::filesystem::path saveDirectory={},std::filesystem::path inputTrace={},bool startFullscreen=false);~Desktop();int run();void render();bool screenshot(const std::filesystem::path&);void renderTests(const std::filesystem::path&);void graphicsPreview(const std::filesystem::path&,bool townArtOnly=false);void treasureDialog();void displayPreview(const std::filesystem::path&);void interactionPreview(const std::filesystem::path&);void runtimePreview(const std::filesystem::path&);void siegePreview(const std::filesystem::path&,const std::filesystem::path&);void kingdomPreview(const std::filesystem::path&,const std::filesystem::path&);void scenarioPreview(const std::filesystem::path&);void pointerPreview(const std::filesystem::path&);
  void sitePreview(const std::filesystem::path&,const std::filesystem::path&);
  void mapServicesPreview(const std::filesystem::path&,const std::filesystem::path&);void thievesGuildDialog();
  bool locationDialog();void completionPreview(const std::filesystem::path&);void combinationDialog();bool artifactContext(Point);void specialtyPreview(const std::filesystem::path&);int combinationId_=-1;bool combinationDisassemble_=false,pendingCreature_=false;void locationPreview(const std::filesystem::path&,const std::filesystem::path&);
  void localizationPreview(const std::filesystem::path&);
  void performancePreview(const std::filesystem::path&,const std::filesystem::path&);
+ void referenceScenarioPreview(const std::filesystem::path& scenario,const std::filesystem::path& output);
  std::unique_ptr<AsyncSaveWriter> autosave_;
  bool asynchronousSave_=false,autosaveDirty_=false;uint64_t nextAutosave_=0;
  void flushAutosave();
  struct MapSpriteInfo {int width=0,height=0;Point visitOffset{};};
  std::unordered_map<std::string,MapSpriteInfo> mapSpriteInfo_;
+ Point largestMapSprite_{};
  SDL_Rect mapSpriteCanvasAt(const std::string&,Point,bool,SDL_Rect,const std::array<float,2>&)const;
  Game game=Game::create();Scene scene=Scene::Menu;
 private:
- std::filesystem::path root_,saveDir_,inputTrace_;SDL_Window* window_=nullptr;SDL_Renderer* renderer_=nullptr;std::map<int,TTF_Font*> fonts_;std::string fontPath_,titleFontPath_;double pixelScale_=1;bool retinaArtwork_=false;
+ std::filesystem::path root_,saveDir_,inputTrace_;SDL_Window* window_=nullptr;SDL_Renderer* renderer_=nullptr;std::map<int,TTF_Font*> fonts_;std::string fontPath_,titleFontPath_;double pixelScale_=1;
  std::unordered_map<std::string,Image> images_,texts_;Image canvas_;nlohmann::json manifest_,demo_,hd_,mapArt_,ownerArt_;std::vector<Button> buttons_;std::vector<Step> route_;std::optional<Point> destination_;float camX_=4.5f,camY_=20.5f,zoom_=1;
+ Image minimapTerrain_;
+ std::vector<Uint32> minimapPixels_;
  Point heroDirection_{1,0};
+ std::unordered_map<std::string,std::vector<SDL_Rect>> heroRiderCrops_;
+ bool preferOriginalHeroArt_=false;
+ std::string shownHeroName(const Hero& hero)const{return preferOriginalHeroArt_&&!hero.name.empty()?hero.name:heroDisplayName(hero);}
  bool adventureCursorHidden_=false,cursorPreview_=false;
  struct FogFrame {int index=0;bool flipX=false,flipY=false;};
  std::array<FogFrame,256> fogFrames_{};bool fogFramesReady_=false;
@@ -48,15 +55,26 @@ private:
  struct ArtMesh {std::string file;std::vector<SDL_Vertex> vertices;std::vector<int> indices;};std::unordered_map<std::string,std::vector<ArtMesh>> redrawnMeshes_;
  uint64_t animationTime_=0;std::optional<uint64_t> fixedAnimationTime_;bool autoCombat_=false;BattleMotion battleMotion_;
  std::unique_ptr<AudioEngine> audio_;ClientSettings settings_;Scene optionsReturn_=Scene::Menu;int optionsDragging_=-1;uint64_t scrollTick_=0;std::optional<Point> nativePointer_;
- enum class MenuView {Main,Scores,Credits};MenuView menuView_=MenuView::Main;
+ enum class MenuView {Main,Scores,Credits,Load};MenuView menuView_=MenuView::Main;
+ int menuSaveChoice_=0;bool menuSaveExists(int slot)const;void menuLoad();void openMenuLoad();
+ int treasureSelection_=-1;
+ int loadingSteps_=0;void loading();void showLoading(int completed);
+ bool frontEndImage(const std::string& filename,SDL_Rect rectangle);
  nlohmann::json mapLibrary_;bool scenarioVideoPreset_=false;int selectedMap_=0,mapPage_=0,mapLevel_=0,scenarioHero_=-1,scenarioDifficulty_=1;
+ struct ScenarioOpening { Hero hero; int generatedFaction=-1; };
+ std::optional<ScenarioOpening> openingPreview_;
+ int openingPreviewMap_=-1,openingPreviewFaction_=-1;
  int visitPage_=0;std::string visitMessage_;
  int locationObject_=0,locationPage_=0,locationSelected_=-1,locationAmount_=1;
- void mapLibrary();void selectMap(int);void startScenario();void scenarioRenderTests(const std::filesystem::path&);
+ void mapLibrary();void selectMap(int);void selectScenarioFaction(int);
+ const ScenarioOpening* scenarioOpening();
+ void startScenario();void scenarioRenderTests(const std::filesystem::path&);
  std::unique_ptr<NativePointerInput> pointerInput_;
  std::optional<SDL_Keymod> pointerModifiers_;
  std::map<SDL_FingerID,Point> touchPoints_;std::optional<SDL_FingerID> touchPrimary_;
- Point touchOrigin_{};Uint32 touchStarted_=0;bool touchPinching_=false,background_=false;double touchDistance_=0;
+ Point touchOrigin_{};Uint32 touchStarted_=0;Scene touchScene_=Scene::Menu;
+ bool touchMoved_=false,touchHeld_=false,touchPinching_=false,background_=false;
+ double touchDistance_=0;std::optional<std::array<float,2>> touchMidpoint_;
  struct BattleTouch {int actor, target, round; Point origin; bool dragged=false;};
  std::optional<BattleTouch> battleTouch_;
  Scene marketReturn_=Scene::Adventure;int marketObject_=0,marketSold_=-1,marketBought_=-1,marketLots_=0;bool marketDragging_=false,giftMode_=false;int giftOwner_=-1;int marketLimit()const;std::string marketCommit();
@@ -65,9 +83,21 @@ private:
  std::unordered_map<std::string,PixelMask> masks_;Scene buildingReturn_=Scene::Build,recruitReturn_=Scene::Town,splitReturn_=Scene::Army,armyReturn_=Scene::Adventure;int selectedBuilding_=TownHall;bool recruitDragging_=false;
  struct ArmyDrag {bool garrison=false;int slot=-1;Point start{};bool moving=false;};std::optional<ArmyDrag> armyDrag_;
  bool running_=true,marching_=false,drag_=false,dragged_=false,fullscreen_=false,spellAdventure_=false;int neutralOfferId_=0,neutralReplaceSlot_=-1;int pendingAdventure_=-1,worldSurveySpell_=ViewEarth;int spellFilter_=0,spellPage_=0,scenarioFaction_=0,codexFaction_=0,codexUnit_=0,focus_=-1,mouseX_=0,mouseY_=0,dragX_=0,dragY_=0,buildPage_=0,recruitUnit_=Pikeman,recruitAmount_=1,pendingSpell_=-1,sacrificeTarget_=-1,sourceSlot_=-1,targetSlot_=-1,splitAmount_=1;bool recruitGarrison_=false,sourceGarrison_=false,targetGarrison_=false;float dragCamX_=0,dragCamY_=0,dragZoom_=1;uint64_t nextStep_=0,nextAI_=0,toastUntil_=0;std::string toast_;
- Image& image(const std::string&,bool keyed=true,bool blue=false);void art(const std::string&,SDL_Rect dest,std::optional<SDL_Rect> src={},bool keyed=true,bool flip=false,bool blue=false,bool vertical=false);void text(const std::string&,int x,int y,int size=13,SDL_Color color={244,224,174,255},int wrap=0);void box(SDL_Rect,SDL_Color);void outline(SDL_Rect,SDL_Color);void panel(SDL_Rect);void button(SDL_Rect,const std::string&,std::function<void()>,bool enabled=true,bool invisible=false,const std::string& hint={});void portrait(int,SDL_Rect,bool blue=false);void heroPortrait(const Hero&,SDL_Rect);bool siegeArtwork(const Battle&);void title(const std::string&,std::optional<Scene> back=Scene::Adventure);void resourceBar(int y=578,int width=600);void say(const std::string&);void persist();void load(bool automatic=false);void settle();void click(Point,bool shift);void key(SDL_Keycode,SDL_Keymod);void tick();Point mapPoint(Point)const;Point mapScreen(Point)const;
- std::string buttonHintAt(Point)const;void drawButtonHint();std::string originalButtonHint(const std::string&,int)const;void hintRenderTests(const std::filesystem::path&);void encounterRenderTests(const std::filesystem::path&);
- SDL_Surface* readSurface(const std::string&,bool,bool);SDL_Texture*cacheArtwork(const std::string&,SDL_Surface*);bool smoothRetinaArtwork()const{return retinaArtwork_&&settings_.hdArtwork;}bool enhancedArt(const std::string&,SDL_Rect,SDL_Rect,bool,SDL_RendererFlip,bool);bool redrawnBackground(const std::string&,SDL_Rect);bool redrawnBattle();bool redrawnTown();bool redrawnTownBuilding(const TownLayer&);int redrawnBuildingsDrawn_=0;void clearArtworkCache();int fontKey(int)const;TTF_Font*font(int);void graphicsRenderTests(const std::filesystem::path&);
+ enum class ArtworkTint { None, Clone, Stone, BattleCount };
+ Image& image(const std::string&,bool keyed=true,ArtworkTint=ArtworkTint::None);
+ bool art(const std::string&,SDL_Rect dest,std::optional<SDL_Rect> src={},bool keyed=true,bool flip=false,bool vertical=false,ArtworkTint=ArtworkTint::None);
+ void text(const std::string&,int x,int y,int size=13,SDL_Color color={244,224,174,255},int wrap=0);void box(SDL_Rect,SDL_Color);void outline(SDL_Rect,SDL_Color);void panel(SDL_Rect);void button(SDL_Rect,const std::string&,std::function<void()>,bool enabled=true,bool invisible=false,const std::string& hint={});void portrait(int,SDL_Rect,bool blue=false);void heroPortrait(const Hero&,SDL_Rect);bool siegeArtwork(const Battle&);void title(const std::string&,std::optional<Scene> back=Scene::Adventure);void resourceBar(int y=578,int width=600);void say(const std::string&);void persist();void load(bool automatic=false,bool fallback=true);void settle();void click(Point,bool shift);void key(SDL_Keycode,SDL_Keymod);void tick();Point mapPoint(Point)const;Point mapScreen(Point)const;
+ std::string buttonHintAt(Point)const;std::string contextHintAt(Point);void drawButtonHint();std::string originalButtonHint(const std::string&,int)const;void hintRenderTests(const std::filesystem::path&);void encounterRenderTests(const std::filesystem::path&);
+ enum class ArtworkFilter { Palette4x, Linear, Detail2x, Area };
+ static std::string artworkKey(const std::string&,bool,ArtworkTint);
+ SDL_Surface* readSurface(const std::string&,bool,ArtworkTint=ArtworkTint::None);
+ SDL_Texture* cacheArtwork(const std::string&,SDL_Surface*);
+ bool enhancedArt(const std::string&,SDL_Rect,SDL_Rect,bool,SDL_RendererFlip,ArtworkTint,ArtworkFilter);
+ int artworkCanvasScale()const;
+ SDL_Texture* artworkCanvas(int scale);
+ bool heroRider(const Hero&,SDL_Rect,bool flip);
+ bool adventureHeroRider(const Hero&,bool flip,bool walking=false);
+ bool redrawnBackground(const std::string&,SDL_Rect);bool redrawnBattle(const Battle&);bool redrawnTown();bool redrawnTownBuilding(const TownLayer&);int redrawnBuildingsDrawn_=0;void clearArtworkCache();int fontKey(int)const;TTF_Font*font(int);void graphicsRenderTests(const std::filesystem::path&);
  SDL_Texture* buildingArtworkTexture(const nlohmann::json&,const nlohmann::json&);
  SDL_Texture* originalTownClothTexture(const std::string&,int,const std::vector<SDL_Rect>&);
  bool redrawnAnimatedTownBuilding(const TownLayer&);int redrawnAnimatedBuildingsDrawn_=0;
@@ -79,7 +109,7 @@ private:
  void openMarket(int objectId=0);void market();void marketAmount(int mouseX);SDL_Rect marketTrack()const;void originalButton(SDL_Rect,const std::string&,int normal,std::function<void()>,bool enabled=true,int disabled=-1,const std::string& hint={});void marketIcon(int resource,SDL_Rect);
  void handleEvent(const SDL_Event&);
  void handleNativeEvent(SDL_Event,bool precisePointer=false,SDL_Keymod=KMOD_NONE);Point windowPoint(Point)const;void movePointer(Point);
- void touchEvent(const SDL_TouchFingerEvent&);void cancelPointer(bool clearTouch=true);void frameStep();void touchRenderTests(const std::filesystem::path&);
+ void touchEvent(const SDL_TouchFingerEvent&);void updateTouchHold(Uint32);bool touchSplitTarget(Point)const;void cancelPointer(bool clearTouch=true);void frameStep();void touchRenderTests(const std::filesystem::path&);
  const PixelMask& pixelMask(const std::string&);bool layerVisible(const TownLayer&)const;int townLayerAt(Point);std::optional<std::pair<bool,int>> townArmyAt(Point)const;void townArmyRow(bool);void townBuilding(int);void buildingPopup(int,Scene);void buildConfirm();void fort();void openRecruit(int,Scene);void unitPreview(int,SDL_Rect,bool fort=false);void recruitAmount(int);SDL_Rect recruitTrack()const;void townFooter(bool hall=false);void townDrag(Point);
  void centerText(const std::string&,SDL_Rect,int size=13,SDL_Color color={244,224,174,255});int recruitLimit()const;void purchaseRecruit();
  void rightText(const std::string&,SDL_Rect,int size=13,SDL_Color color={244,224,174,255});
@@ -98,12 +128,16 @@ private:
  std::string ownerName(int)const;SDL_Color ownerColor(int)const;std::string ownerHeroFlag(int)const;std::string ownerPage(const std::string&,int page,int owner)const;void ownershipRenderTests(const std::filesystem::path&);
  bool menuButtonContains(const std::string&,SDL_Rect,Point);void menuButton(SDL_Rect,const std::string&,std::function<void()>);void menuRenderTests(const std::filesystem::path&);
  std::string mapObjectAsset(const Object&)const;bool mapSpriteContains(const std::string&,Point,Point,bool visitable=true);const Object* adventureObjectAt(Point);
+ bool mapSpriteContains(const std::string& asset,SDL_Rect canvas,Point point);
  int adventureCursorFrame();void drawAdventureCursor();void restoreSystemCursor();void cursorRenderTests(const std::filesystem::path&);
  struct CursorVisual {std::string asset;int frame=0;Point hotspot{};};
  std::optional<CursorVisual> combatCursor();void combatCursorRenderTests(const std::filesystem::path&);
  void mapDialog(SDL_Rect,Scene background=Scene::Adventure);void visitDialog();void puzzle();void adventureVisitRenderTests(const std::filesystem::path&);std::optional<AdventureVisit> visitPopup_;uint64_t puzzleArtKey_=0;
  void outcome();void afterReport();void outcomeRenderTests(const std::filesystem::path&);
  std::array<float,2> mapCamera()const;Point canvasLogicalSize()const;SDL_Rect adventureMapRect()const;SDL_Rect adventureMinimapRect()const;void adventureFrame();void adventureRoute();void adventureHero();void prepareFogFrames();void adventureFog();void toggleFullscreen();void resetRenderTextures(bool all);
+ Point mapScreenAt(Point tile,SDL_Rect viewport,const std::array<float,2>& camera)const;
+ SDL_Rect mapSpriteAnchorRange(SDL_Rect viewport,const std::array<float,2>& camera)const;
+ void drawMinimapTerrain(SDL_Rect dest);
  int garrisonObject_=0;Army& garrisonArmy();std::string transferArmy(bool,int,bool,int,int);int heroArtifact_=-1,heroArtifactPage_=0;int meetingHero_=0,journalPage_=0,heroListPage_=0,townListPage_=0;void activateHero(int);void tavern();void journal();void meeting();void neutralDialog();int townServiceBuilding_=0,overviewPage_=0;bool overviewTowns_=false,battleExitSurrender_=false;void townServices();void kingdomOverview();void battleExitDialog();int necromancySlot_=-1;void necromancyDialog();
  void adventureSpellPanel();void worldSurvey();void openSpellbook();void mageGuild();void university();void scenario();void codex();void menu();void adventure();void townScene();void town();void build();void recruit();void army();void split();void hero();void spellbook();void battle();void level();void report();void help();void armyRow(const Army&,int y,bool garrison,int x=70,int slotW=76);void selectStack(bool,int,bool);std::string cost(const Resources&)const;
 };

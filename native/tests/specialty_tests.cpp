@@ -9,6 +9,25 @@ int main(){int n=0;auto check=[&](bool ok,const char*why){if(!ok)throw std::runt
  auto give=[](Game&g,int id){g.hero.artifactIds.push_back(id);g.hero.artifacts.push_back(artifactName(id));g.equipPickedArtifact(id);};
  auto arena=[&](int unit,int count,int foe=Pikeman,int enemies=1000){auto g=clean();g.hero.army={Stack{unit,count},Stack{Pikeman,100}};g.hero.spellbook=true;g.hero.spells.fill(true);g.hero.mana=500;g.hero.power=2;g.objectById(15)->army={Stack{foe,enemies}};g.startBattle(15);g.battle->queue={0,1,100};g.battle->units[0].preparedRound=g.battle->round;g.battle->units[0].x=4;g.battle->units[0].y=5;g.battle->units[1].x=3;g.battle->units[1].y=7;g.battle->units[2].x=8;g.battle->units[2].y=5;return g;};
  for(int id=0;id<156;++id){Hero h;heroDefaults(h,id);check(!heroSpecialtyDescription(h).empty(),"Classic hero specialty description missing");}
+ {
+  auto g=Game::create();
+  const auto original=g.toJson();
+  check(heroDisplayName(g.hero)=="姜子牙"&&g.toJson()==original,"Practice hero reskin changed the saved identity");
+  const std::pair<int,const char*> appearances[]={
+   {9,"姜子牙"},{144,"哪吒"},{80,"杨戬"},{6,"闻仲"},{136,"云霄"},{7,"黄飞虎"},
+   {23,"雷震子"},{102,"崇黑虎"},{148,"黄天化"},{98,"郑伦"},{152,"姬发"},{0,"武吉"},
+   {16,"龙吉公主"},{32,"太乙真人"},{48,"妲己"},{64,"申公豹"},{112,"土行孙"},{128,"金灵圣母"},{131,"鲁雄"}
+  };
+  for(const auto&[id,name]:appearances){
+   heroDefaults(g.hero,id);
+   const auto before=g.toJson();
+   const auto specialty=heroSpecialtyDescription(g.hero);
+   check(heroDisplayName(g.hero)==name&&g.hero.originalId==id&&heroSpecialtyDescription(g.hero)==specialty&&g.toJson()==before,
+         "Fengshen appearance changed hero rules or attributes");
+   g.hero.name="地图自定义英雄";
+   check(!heroAppearance(g.hero)&&heroDisplayName(g.hero)==g.hero.name,"Appearance overrode a map author's custom hero");
+  }
+ }
  {Hero h;heroDefaults(h,1);check(heroUnitBonus(h,Archer,3)==1&&heroUnitBonus(h,Marksman,3)==1&&heroUnitBonus(h,Griffin,3)==0,"Valeska specialty applies to incorrect troops");h.level=40;check(heroUnitBonus(h,Archer,0)==6&&heroUnitBonus(h,Archer,1)==3,"Tier-two specialty does not double base stats at level forty");}
  {Hero h;heroDefaults(h,144);check(heroUnitBonus(h,Pikeman,3)==2&&heroUnitBonus(h,140,3)==2,"Sir Mullich did not affect all creatures");heroDefaults(h,149);check(heroUnitBonus(h,96,0)==5&&heroUnitBonus(h,97,2)==10&&heroUnitBonus(h,Archangel,0)==0,"Kilgor fixed bonuses incorrect");heroDefaults(h,151);check(heroUnitBonus(h,140,0)==5&&heroUnitBonus(h,27,1)==5&&heroUnitBonus(h,Angel,0)==0,"Mutare dragon specialty incorrect");}
  {Hero h;heroDefaults(h,106);h.level=20;check(secondaryEffect(h,Logistics,30)==60,"Dessa did not double Logistics bonus at level twenty");heroDefaults(h,107);check(heroSpellEffect(h,Haste,Pikeman,3)==6&&heroSpellEffect(h,Haste,Archangel,3)==3,"Terek Haste fixed tier bonuses incorrect");heroDefaults(h,138);check(heroSpellEffect(h,MagicArrow,Angel,100)==150,"Ciele did not apply fifty percent Magic Arrow bonus");heroDefaults(h,73);h.level=20;check(heroSpellEffect(h,MeteorShower,Pikeman,100)==200&&heroSpellEffect(h,MeteorShower,Archangel,700)==800,"Aislinn spell specialty ignores target creature level");}

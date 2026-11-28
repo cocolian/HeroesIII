@@ -15,6 +15,29 @@ constexpr MenuItem Items[]={
  {"mmenuqt.def",{587,459,114,102},29},
 };
 }
+bool Desktop::frontEndImage(const std::string& filename,SDL_Rect rectangle){
+ // A personal device build may bundle a few licensed images locally. The
+ // public source and ordinary builds keep the previous stand-alone fallback.
+ for(const auto* directory:{"LicensedUI/","gog/.reference-ui/complete/"}){
+  const auto local=directory+filename+".png";
+  if(std::filesystem::is_regular_file(root_/local)&&art(local,rectangle,{},false))return true;
+ }
+ if(filename=="gamselbk")return art("assets/demo/ui/sod-mainmenu.png",rectangle,{},false);
+ return originalImage(filename+".pcx",rectangle);
+}
+void Desktop::loading(){
+ if(!frontEndImage("loadbar",{0,0,800,600})){
+  panel({0,0,800,600});centerText("正在加载…",{230,263,340,55},22);
+ }
+ for(int i=0;i<std::clamp(loadingSteps_,0,20);++i)
+  if(!frame("loadprog.def",0,i,{395+i*18,548,16,16}))
+   box({395+i*18,548,16,16},{217,178,78,255});
+}
+void Desktop::showLoading(int completed){
+ if(!asynchronousSave_||background_||!(SDL_GetWindowFlags(window_)&SDL_WINDOW_SHOWN))return;
+ auto previous=scene;scene=Scene::Loading;loadingSteps_=completed;
+ render();scene=previous;
+}
 bool Desktop::menuButtonContains(const std::string&name,SDL_Rect bounds,Point point){
  if(point.x<bounds.x||point.y<bounds.y||point.x>=bounds.x+bounds.w||point.y>=bounds.y+bounds.h)return false;
  int x=point.x-bounds.x,y=point.y-bounds.y;
@@ -25,7 +48,7 @@ bool Desktop::menuButtonContains(const std::string&name,SDL_Rect bounds,Point po
   const auto&animation=demo_["def"][name];const auto&frames=animation["groups"]["0"];
   PixelMask mask{bounds.w,bounds.h,std::vector<uint8_t>(size_t(bounds.w)*bounds.h)};
   for(int index=0;index<3;index++){
-   const auto&f=frames[index];auto*page=readSurface(animation["pages"][f["page"].get<int>()]["file"],false,false);if(!page)continue;
+   const auto&f=frames[index];auto*page=readSurface(animation["pages"][f["page"].get<int>()]["file"],false);if(!page)continue;
    int left=f["offset"][0],top=f["offset"][1],sx=f["rect"][0],sy=f["rect"][1],w=f["rect"][2],h=f["rect"][3];
    for(int row=0;row<h;row++)for(int col=0;col<w;col++)if(left+col<mask.width&&top+row<mask.height&&static_cast<Uint8*>(page->pixels)[(sy+row)*page->pitch+(sx+col)*4+3]>128)mask.pixels[size_t(top+row)*mask.width+left+col]=1;
    SDL_FreeSurface(page);
@@ -41,14 +64,39 @@ void Desktop::menuButton(SDL_Rect bounds,const std::string&name,std::function<vo
  const std::map<std::string,std::string> hints={{"mmenung.def","新游戏：选择阵营并开始新的练习地图（N）"},{"mmenulg.def","读取已保存的游戏（L）"},{"mmenuhs.def","查看本局练习图通关成绩（H）"},{"mmenucr.def","查看制作与素材来源说明（C）"},{"mmenuqt.def","退出游戏（Q）"}};
  buttons_.push_back({bounds,std::move(action),true,[this,name,bounds](Point p){return menuButtonContains(name,bounds,p);},hints.at(name)});
 }
+bool Desktop::menuSaveExists(int slot)const{
+ std::error_code error;
+ return std::filesystem::is_regular_file(saveDir_/(slot==0?"manual.json":"autosave.json"),error);
+}
+void Desktop::openMenuLoad(){
+ menuView_=MenuView::Load;menuSaveChoice_=menuSaveExists(0)?0:1;focus_=-1;
+}
+void Desktop::menuLoad(){
+ constexpr SDL_Color Gold{236,213,130,255},Muted{175,166,150,255};
+ if(!frontEndImage("loadgame",{114,312,300,48}))centerText("读取游戏",{114,312,300,48},26,Gold);
+ if(!frontEndImage("gselpop1",{405,7,370,585}))panel({405,7,370,585});
+ centerText("读取游戏 · 本地存档",{427,27,326,30},19,Gold);
+ for(int slot=0;slot<2;++slot){
+  const SDL_Rect row{427,127+slot*58,326,48};
+  bool available=menuSaveExists(slot);
+  button(row,slot==0?"手动存档":"自动存档",[this,slot]{menuSaveChoice_=slot;},available,
+         false,available?"选择存档后点击读取；不覆盖另一个存档":"该栏位还没有存档");
+  if(menuSaveChoice_==slot&&available)outline(row,Gold);
+ }
+ centerText("先选存档，再点击读取。",{427,295,326,27},13,Muted);
+ originalButton({453,514,64,32},"icancel.def",0,[this]{menuView_=MenuView::Main;focus_=-1;});
+ originalButton({653,514,64,32},"iokay.def",0,[this]{load(menuSaveChoice_==1,false);},
+                menuSaveExists(menuSaveChoice_),-1,"读取选中的存档（Enter）");
+}
 void Desktop::menu(){
- art("assets/demo/ui/sod-mainmenu.png",{0,0,800,600},{},false);
+ frontEndImage("gamselbk",{0,0,800,600});
+ if(menuView_==MenuView::Load){menuLoad();return;}
  if(menuView_!=MenuView::Main){
   constexpr SDL_Color Gold{236,213,130,255},Muted{189,171,135,255};
   panel({100,92,600,416});text(menuView_==MenuView::Scores?"最高得分":"制作组",132,113,24,Gold);
   if(menuView_==MenuView::Scores){
    text("边境练习图 · 本局通关成绩",132,166,16,Gold);
-   if(game.result==1){text("英雄：凯瑟琳",132,219,18);text("完成天数："+std::to_string(game.day),132,268,18);text("获得经验："+std::to_string(game.hero.xp),132,317,18);}
+   if(game.result==1){text("英雄："+shownHeroName(game.hero),132,219,18);text("完成天数："+std::to_string(game.day),132,268,18);text("获得经验："+std::to_string(game.hero.xp),132,317,18);}
    else text("尚未完成本局练习地图",132,230,18,Muted);
   }else{
    text("原作",132,166,17,Gold);text("New World Computing",132,201,19);text("The 3DO Company",132,239,19);
@@ -57,7 +105,7 @@ void Desktop::menu(){
   originalButton({610,452,64,32},"iokay.def",0,[this]{menuView_=MenuView::Main;focus_=-1;});return;
  }
  menuButton(Items[0].rect,Items[0].asset,[this]{scene=Scene::Scenario;focus_=-1;});
- menuButton(Items[1].rect,Items[1].asset,[this]{load();});
+ menuButton(Items[1].rect,Items[1].asset,[this]{openMenuLoad();});
  menuButton(Items[2].rect,Items[2].asset,[this]{menuView_=MenuView::Scores;focus_=-1;});
  menuButton(Items[3].rect,Items[3].asset,[this]{menuView_=MenuView::Credits;focus_=-1;});
  menuButton(Items[4].rect,Items[4].asset,[this]{
@@ -73,14 +121,27 @@ void Desktop::menuRenderTests(const std::filesystem::path&directory){
  int oldW=0,oldH=0;SDL_GetWindowSize(window_,&oldW,&oldH);SDL_SetWindowSize(window_,800,600);auto previous=settings_;
  game=Game::create();scene=Scene::Menu;menuView_=MenuView::Main;fixedAnimationTime_=0;mouseX_=mouseY_=-1000;focus_=-1;toastUntil_=0;cancelPointer();auto before=game.toJson();
  auto shot=[&](const char*name){toastUntil_=0;render();check(screenshot(directory/(std::string(name)+".png")),"Original menu screenshot failed");};
- settings_.hdArtwork=false;shot("menu-original-classic");check(buttons_.size()==5,"Main menu must have its original five entries");
+ settings_.hdArtwork=false;
+ scene=Scene::Loading;loadingSteps_=1;shot("original-loading-start");
+ check(buttons_.empty()&&game.toJson()==before,"Loading screen changed gameplay or exposed actions");
+ loadingSteps_=20;shot("original-loading-complete");scene=Scene::Menu;
+ shot("menu-original-classic");check(buttons_.size()==5,"Main menu must have its original five entries");
  for(int i=0;i<5;i++)check(buttons_[i].rect.w==Items[i].rect.w&&buttons_[i].rect.h==Items[i].rect.h,"Menu distorted an original DEF canvas");
  check(!menuButtonContains(Items[0].asset,Items[0].rect,{540,18}),"Transparent corner is clickable");
  mouseX_=600;mouseY_=80;shot("menu-original-hover");SDL_Event e{};e.type=SDL_MOUSEBUTTONDOWN;e.button.button=SDL_BUTTON_LEFT;e.button.x=600;e.button.y=80;handleNativeEvent(e,true);check(pressedButton_==0,"Original New Game press was not captured");shot("menu-original-pressed");
  e.type=SDL_MOUSEBUTTONUP;handleNativeEvent(e,true);check(scene==Scene::Scenario,"Original New Game did not open scenario selection");
  scene=Scene::Menu;mouseX_=mouseY_=-1000;render();click({600,295},false);check(scene==Scene::Menu&&menuView_==MenuView::Scores,"High Score was wired to another feature");shot("menu-scores");key(SDLK_ESCAPE,KMOD_NONE);check(menuView_==MenuView::Main,"High Score Escape did not return to the main menu");
  render();click({640,405},false);check(menuView_==MenuView::Credits,"Credits was wired to Continue Game");shot("menu-credits");render();click({642,468},false);check(menuView_==MenuView::Main,"Credits acknowledgement failed");
- std::string error;check(game.save(saveDir_/"manual.json",error),"Menu load fixture could not save");game.resources[Gold]-=1;render();click({640,191},false);check(scene==Scene::Adventure&&game.toJson()==before,"Original Load Game did not restore saved progress");
+ std::string error;check(game.save(saveDir_/"manual.json",error),"Menu load fixture could not save");
+ game.resources[Gold]-=3;auto autoSave=game.toJson();
+ check(game.save(saveDir_/"autosave.json",error),"Menu automatic load fixture could not save");
+ game.resources[Gold]-=1;auto live=game.toJson();render();
+ click({640,191},false);check(menuView_==MenuView::Load&&game.toJson()==live,"Load Game skipped the save selector");
+ shot("original-load-selector");
+ click({595,206},false);render();click({685,530},false);
+ check(scene==Scene::Adventure&&game.toJson()==autoSave,"Load selector did not read the selected automatic save");
+ scene=Scene::Menu;render();click({640,191},false);render();
+ key(SDLK_RETURN,KMOD_NONE);check(scene==Scene::Adventure&&game.toJson()==before,"Load selector did not restore the manual save");
  scene=Scene::Menu;mouseX_=mouseY_=-1000;toastUntil_=0;render();e.type=SDL_MOUSEBUTTONDOWN;e.button.x=600;e.button.y=80;handleNativeEvent(e,true);e.type=SDL_MOUSEBUTTONUP;e.button.x=450;e.button.y=80;handleNativeEvent(e,true);check(scene==Scene::Menu,"Dragging off New Game still activated it");
  mouseX_=mouseY_=-1000;settings_.hdArtwork=true;SDL_SetWindowSize(window_,2560,1920);shot("menu-original-retina");
  SDL_SetWindowSize(window_,1512,982);shot("menu-original-wide");auto layout=displayLayout(1512,982,1512,982,false);check(layout.width==800&&layout.height==600,"Wide menu lost its original aspect ratio");

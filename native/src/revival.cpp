@@ -111,7 +111,7 @@ std::string Game::castReinforcement(int spell,Point point,Point sacrifice){
    victim=source->id;
   }
  }
- casterMana()-=spellCost(spell);casterRound()=b.round;emit({GameEventType::SpellCast,-1,spell,point});b.log.push_back((spellTeam_?std::string("对方英雄"):hero.name)+"施放"+def.name+"。");
+ casterMana()-=spellCost(spell);casterRound()=b.round;emit({GameEventType::SpellCast,-1,spell,point});b.log.push_back((spellTeam_?std::string("对方英雄"):heroDisplayName(hero))+"施放"+def.name+"。");
  if(def.kind==SpellKind::Summon||def.kind==SpellKind::Clone){
   if(def.kind==SpellKind::Summon)b.summonedType[spellTeam_]=created.unit;
   int id=created.id;b.units.push_back(std::move(created));b.queue.push_back(id);

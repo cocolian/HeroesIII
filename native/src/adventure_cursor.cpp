@@ -5,14 +5,17 @@
 #include <tuple>
 
 namespace h3 {
-bool Desktop::mapSpriteContains(const std::string&name,Point position,Point point,bool visitable){
- auto canvas=mapSpriteCanvas(name,position,visitable);SDL_Point at{point.x,point.y};
+bool Desktop::mapSpriteContains(const std::string& name,Point position,Point point,bool visitable){
+ return mapSpriteContains(name,mapSpriteCanvas(name,position,visitable),point);
+}
+bool Desktop::mapSpriteContains(const std::string& name,SDL_Rect canvas,Point point){
+ SDL_Point at{point.x,point.y};
  if(canvas.w<=0||canvas.h<=0||!SDL_PointInRect(&at,&canvas))return false;
  auto key="#map-hit#"+name;auto found=masks_.find(key);
  if(found==masks_.end()){
   const auto&animation=demo_["def"][name];const auto&frames=animation["groups"]["0"];
   PixelMask mask;mask.width=frames[0]["canvas"][0];mask.height=frames[0]["canvas"][1];mask.pixels.resize(size_t(mask.width)*mask.height);
-  std::vector<SDL_Surface*> pages;for(size_t i=0;i<animation["pages"].size();i++){auto colored=ownerPage(name,int(i),-1);pages.push_back(readSurface(colored.empty()?animation["pages"][i]["file"].get<std::string>():colored,false,false));}
+  std::vector<SDL_Surface*> pages;for(size_t i=0;i<animation["pages"].size();i++){auto colored=ownerPage(name,int(i),-1);pages.push_back(readSurface(colored.empty()?animation["pages"][i]["file"].get<std::string>():colored,false));}
   // Union animated silhouettes so rotating blades do not flicker between
   // interaction and ground. Transparent padding and shadows never count.
   for(const auto&f:frames){auto*page=pages[f["page"].get<int>()];if(!page)continue;
@@ -32,19 +35,30 @@ const Object* Desktop::adventureObjectAt(Point point){
  auto tile=mapPoint(point);auto*ground=game.tile(tile);if(!ground||!ground->seen)return nullptr;
  // Preserve direct visit-tile selection, including the existing path controls.
  if(auto*object=game.objectAt(tile))return object;
- const Object*selected=nullptr;std::string selectedAsset;
- for(const auto&object:game.objects){
-  if(object.level!=game.mapLevel||object.type==ObjectType::MapEvent||!game.tile(object.pos)->seen)continue;auto asset=mapObjectAsset(object);
-  if(object.type==ObjectType::Town||object.type==ObjectType::Monster)continue;
-  if(tile!=object.pos&&!mapSpriteContains(asset,object.sourceClass>=0?object.anchor:object.pos,point,object.sourceClass<0))continue;
+ const auto camera=mapCamera();
+ const auto range=mapSpriteAnchorRange(clip,camera);
+ const Object* selected=nullptr;
+ std::string selectedAsset;
+ for(const auto& object:game.objects){
+  if(object.level!=game.mapLevel||object.type==ObjectType::MapEvent||
+     object.type==ObjectType::Town||object.type==ObjectType::Monster)continue;
+  const bool importAnchor=object.sourceClass>=0;
+  const Point anchor=importAnchor?object.anchor:object.pos;
+  const SDL_Point location{anchor.x,anchor.y};
+  if(importAnchor&&!SDL_PointInRect(&location,&range))continue;
+  const auto* ground=game.tile(object.pos);
+  if(!ground||!ground->seen)continue;
+  auto asset=mapObjectAsset(object);
+  if(tile!=object.pos&&!mapSpriteContains(asset,mapSpriteCanvasAt(asset,anchor,!importAnchor,clip,camera),point))continue;
   if(!selected||std::tuple(object.pos.y,object.pos.x,asset)>std::tuple(selected->pos.y,selected->pos.x,selectedAsset)){selected=&object;selectedAsset=std::move(asset);}
  }
  if(!selected)return nullptr;
- for(int y=selected->pos.y;y<game.mapHeight;++y)for(int x=0;x<game.mapWidth;++x){
+ for(int y=std::max(selected->pos.y,range.y);y<std::min(game.mapHeight,range.y+range.h);++y)
+ for(int x=std::max(0,range.x);x<std::min(game.mapWidth,range.x+range.w);++x){
   Point position{x,y};const auto&t=*game.tile(position);
   if(!t.seen||t.decor==Decor::None||std::pair(y,x)<=std::pair(selected->pos.y,selected->pos.x))continue;
   const char*asset=t.decor==Decor::Tree?"avlpntr0.def":"avlmtgr5.def";
-  if(mapSpriteContains(asset,position,point,false))return nullptr;
+  if(mapSpriteContains(asset,mapSpriteCanvasAt(asset,position,false,clip,camera),point))return nullptr;
  }
  return selected;
 }
@@ -64,6 +78,11 @@ int Desktop::adventureCursorFrame(){
 }
 void Desktop::restoreSystemCursor(){if(adventureCursorHidden_){SDL_ShowCursor(SDL_ENABLE);adventureCursorHidden_=false;}}
 void Desktop::drawAdventureCursor(){
+ const auto flags=SDL_GetWindowFlags(window_);
+ if(!cursorPreview_&&(!(flags&SDL_WINDOW_INPUT_FOCUS)||!(flags&SDL_WINDOW_MOUSE_FOCUS))){
+  restoreSystemCursor();
+  return;
+ }
  std::optional<CursorVisual> visual;
  if(scene==Scene::Battle)visual=combatCursor();
  else if(int index=adventureCursorFrame();index>=0){
@@ -72,16 +91,13 @@ void Desktop::drawAdventureCursor(){
   else if(index>=4&&index<=27){int action=(index-4)%6;pivot=action==0?Point{15,13}:action==1?Point{13,13}:Point{14,16};}
   visual=CursorVisual{"cradvntr.def",index,pivot};
  }
- auto flags=SDL_GetWindowFlags(window_);
- bool visible=visual&&(cursorPreview_||((flags&SDL_WINDOW_INPUT_FOCUS)&&(flags&SDL_WINDOW_MOUSE_FOCUS)));
- if(!visible||!frameCount(visual->asset)){restoreSystemCursor();return;}
+ if(!visual||!frameCount(visual->asset)){restoreSystemCursor();return;}
  const auto&animation=demo_["def"][visual->asset];const auto&f=animation["groups"]["0"][visual->frame];
- auto file=animation["pages"][f["page"].get<int>()]["file"].get<std::string>();auto&texture=image(file,false);
- if(!texture.texture){restoreSystemCursor();return;}
- if(!adventureCursorHidden_){SDL_ShowCursor(SDL_DISABLE);adventureCursorHidden_=true;}
+ auto file=animation["pages"][f["page"].get<int>()]["file"].get<std::string>();
  SDL_Rect source{f["rect"][0],f["rect"][1],f["rect"][2],f["rect"][3]};
  SDL_Rect destination{mouseX_-visual->hotspot.x+f["offset"][0].get<int>(),mouseY_-visual->hotspot.y+f["offset"][1].get<int>(),source.w,source.h};
- SDL_SetTextureScaleMode(texture.texture,SDL_ScaleModeNearest);SDL_RenderCopy(renderer_,texture.texture,&source,&destination);
+ if(!art(file,destination,source,false)){restoreSystemCursor();return;}
+ if(!adventureCursorHidden_){SDL_ShowCursor(SDL_DISABLE);adventureCursorHidden_=true;}
 }
 void Desktop::cursorRenderTests(const std::filesystem::path&directory){
  auto check=[](bool ok,const char*message){if(!ok)throw std::runtime_error(message);};

@@ -35,6 +35,90 @@ std::vector<Rgba> scaleArtwork(std::span<const Rgba> source,int width,int height
  }
  return output;
 }
+
+std::vector<Rgba> refineSceneArtwork(std::span<const Rgba> source,int width,int height){
+ const int64_t cells=int64_t(width)*height;
+ if(width<=0||height<=0||cells>4194304||cells!=int64_t(source.size()))
+  throw std::invalid_argument("Invalid scene artwork dimensions");
+
+ std::vector<Rgba> output(size_t(cells)*4);
+ for(int y=0;y<height;++y)for(int x=0;x<width;++x){
+  const auto center=source[size_t(y)*width+x];
+  for(int dy=0;dy<2;++dy)for(int dx=0;dx<2;++dx){
+   const int nx=std::clamp(x+2*dx-1,0,width-1);
+   const int ny=std::clamp(y+2*dy-1,0,height-1);
+   const std::array neighbours{center,source[size_t(y)*width+nx],
+     source[size_t(ny)*width+x],source[size_t(ny)*width+nx]};
+   auto& pixel=output[size_t(2*y+dy)*2*width+2*x+dx];
+   if(neighbours[1]==center&&neighbours[2]==center&&neighbours[3]==center){
+    pixel=center;
+    continue;
+   }
+   // Keep more of the center texel on textured surfaces. At silhouettes,
+   // use the full quarter-texel offset to antialias the change in coverage.
+   const bool sameCoverage=std::all_of(neighbours.begin()+1,neighbours.end(),
+       [&](Rgba p){return p.a==center.a;});
+   const std::array weights=sameCoverage?std::array{49,7,7,1}:std::array{36,12,12,4};
+   int alpha=0,red=0,green=0,blue=0;
+   for(size_t i=0;i<neighbours.size();++i){
+    const auto p=neighbours[i];
+    const int coverage=weights[i]*p.a;
+    alpha+=coverage;
+    red+=coverage*p.r;
+    green+=coverage*p.g;
+    blue+=coverage*p.b;
+   }
+   if(alpha)pixel={uint8_t((red+alpha/2)/alpha),uint8_t((green+alpha/2)/alpha),
+                   uint8_t((blue+alpha/2)/alpha),uint8_t((alpha+32)/64)};
+  }
+ }
+ return output;
+}
+
+std::vector<Rgba> reduceArtwork(std::span<const Rgba> source,int width,int height,int outputWidth,int outputHeight){
+ const int64_t area=int64_t(width)*height;
+ if(width<=0||height<=0||area!=int64_t(source.size())||area>16777216||
+    outputWidth<=0||outputHeight<=0||outputWidth>width||outputHeight>height)
+  throw std::invalid_argument("Invalid artwork reduction dimensions");
+ std::vector<Rgba> output(size_t(outputWidth)*outputHeight);
+ for(int y=0;y<outputHeight;++y)for(int x=0;x<outputWidth;++x){
+  // Measure overlap in integer units of 1/outputWidth × 1/outputHeight.
+  const int64_t left=int64_t(x)*width,right=left+width;
+  const int64_t top=int64_t(y)*height,bottom=top+height;
+  int64_t alpha=0,red=0,green=0,blue=0;
+  for(int sy=int(top/outputHeight);int64_t(sy)*outputHeight<bottom;++sy){
+   const int64_t row=int64_t(sy)*outputHeight;
+   const int64_t dy=std::min(row+outputHeight,bottom)-std::max(row,top);
+   for(int sx=int(left/outputWidth);int64_t(sx)*outputWidth<right;++sx){
+    const int64_t column=int64_t(sx)*outputWidth;
+    const int64_t dx=std::min(column+outputWidth,right)-std::max(column,left);
+    const auto sample=source[size_t(sy)*width+sx];
+    const int64_t coverage=dx*dy*sample.a;
+    alpha+=coverage;
+    red+=coverage*sample.r;green+=coverage*sample.g;blue+=coverage*sample.b;
+   }
+  }
+  if(alpha)output[size_t(y)*outputWidth+x]={
+   uint8_t((red+alpha/2)/alpha),uint8_t((green+alpha/2)/alpha),
+   uint8_t((blue+alpha/2)/alpha),uint8_t((alpha+area/2)/area)};
+ }
+ // Recover some fine contrast inside opaque forms. Leave the antialiased
+ // outline and its alpha untouched.
+ auto sharpened=output;
+ for(int y=1;y<outputHeight-1;++y)for(int x=1;x<outputWidth-1;++x){
+  const size_t i=size_t(y)*outputWidth+x;
+  const auto c=output[i],n=output[i-outputWidth],s=output[i+outputWidth],w=output[i-1],e=output[i+1];
+  if(std::min({c.a,n.a,s.a,w.a,e.a})<240)continue;
+  auto detail=[&](uint8_t Rgba::* channel){
+   const int center=c.*channel;
+   const int delta=(4*center-n.*channel-s.*channel-w.*channel-e.*channel)/16;
+   return uint8_t(std::clamp(center+std::clamp(delta,-10,10),0,255));
+  };
+  sharpened[i]={detail(&Rgba::r),detail(&Rgba::g),detail(&Rgba::b),c.a};
+ }
+ return sharpened;
+}
+
 std::vector<Rgba> extendArtworkEdgeColors(std::span<const Rgba> source,int width,int height){
  int64_t cells=int64_t(width)*height;if(width<=0||height<=0||cells>16777216||cells!=int64_t(source.size()))throw std::invalid_argument("Invalid edge color dimensions");
  constexpr uint8_t cutoff=16,radius=4;std::vector<Rgba> output(source.begin(),source.end());std::vector<uint8_t> distance(size_t(cells),255);std::vector<int> queue;queue.reserve(size_t(cells)/8);

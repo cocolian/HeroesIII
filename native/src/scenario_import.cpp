@@ -72,7 +72,16 @@ bool Game::importScenario(const std::filesystem::path&path,std::string&error,int
    g.settlements[id]=town;if(cls==77){Object image=o;image.sprite.clear();image.owner=0;g.town=town;o.sprite=g.mapObjectAsset(image);}
   }else if(cls==53||cls==220){o.type=ObjectType::Mine;o.resource=ResourcesByOriginal[std::clamp(sub,0,6)];o.name=ResourceNames[o.resource]+"矿";}
   else if(cls==79||cls==76){o.type=ObjectType::Resource;if(cls==76)o.sprite.clear();o.resource=ResourcesByOriginal[cls==76?int(g.random()*7):std::clamp(sub,0,6)];int n=p.value("quantity",0);o.amount=n?n*(o.resource==Gold?100:1):o.resource==Gold?500+100*int(g.random()*6):5+int(g.random()*6);}
-  else if(cls==101||cls==82){o.type=ObjectType::Treasure;o.amount=1000+500*int(g.random()*3);}
+  else if(cls==101||cls==82){
+   o.type=ObjectType::Treasure;
+   if(cls==82)o.amount=1000+500*int(g.random()*3); // Sea chests use a separate rule.
+   else{
+    const int roll=int(g.random()*100);
+    o.name="宝箱";
+    o.amount=roll<32?1000:roll<64?1500:roll<95?2000:0;
+    if(!o.amount)o.properties["chestArtifact"]=g.rollArtifact(66);
+   }
+  }
   else if(cls==54||(cls>=71&&cls<=75)||(cls>=162&&cls<=164)){
    o.type=ObjectType::Monster;int u=unitId(sub);if(cls!=54){int tier=cls==71?int(g.random()*7):std::clamp(cls>=162?cls-157:cls-72,0,6);u=int(g.random()*9)*14+tier*2;o.sprite.clear();}if(u<0)throw std::runtime_error("地图包含未实现的生物："+std::to_string(sub));int count=p.value("quantity",0);o.army[0]={u,count>0?std::min(count,MaxArmyStack):std::max(1,Units[u].growth*2)};o.name=Units[u].name;
   }else if(cls==34||cls==70||cls==33||cls==219){o.type=(cls==33||cls==219||originalOwner==player)?ObjectType::Site:ObjectType::EnemyHero;if(p.contains("creatures"))o.army=army(p["creatures"]);if(!armyCount(o.army)&&o.type==ObjectType::EnemyHero)o.army[0]={factionOf(p.value("type",0))*14,20};}

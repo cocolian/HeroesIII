@@ -588,6 +588,28 @@ run("HD scaling handles one pixel and narrow crops without out of bounds reads",
 run("HD scaling rejects mismatched invalid or excessive dimensions before allocation",[]{
  for(auto spec:{std::array<int,3>{0,1,4},{2,2,4},{1,1,3},{1000000000,1000000000,4}}){bool rejected=false;try{scaleArtwork(std::array{Rgba{1,2,3,255}},spec[0],spec[1],spec[2]);}catch(const std::invalid_argument&){rejected=true;}CHECK(rejected);}
 });
+run("scene artwork softens pixel edges while retaining texture contrast and sprite colors",[]{
+ const Rgba dark{0,0,0,255},light{240,210,160,255},empty{0,255,255,0};
+ const std::array texture{dark,light,dark};
+ const auto details=refineSceneArtwork(texture,3,1);
+ CHECK(details.size()==12&&details[0]==dark&&details[5]==dark);
+ CHECK(details[1].r>0&&details[1].r<60&&details[2].r>180&&details[2].r<light.r);
+ const auto silhouette=refineSceneArtwork(std::array{empty,light},2,1);
+ CHECK(silhouette[1].a>0&&silhouette[1].a<silhouette[2].a&&silhouette[2].a<255);
+ for(auto edge:{silhouette[1],silhouette[2]})
+  CHECK(edge.r==light.r&&edge.g==light.g&&edge.b==light.b);
+});
+run("artwork reduction averages all samples without importing transparent colors",[]{
+ const Rgba dark{0,0,0,255},light{240,210,160,255},transparent{0,255,255,0};
+ const std::array sample{dark,light,light,transparent,dark,light};
+ const auto reduced=reduceArtwork(sample,3,2,2,1);
+ CHECK(reduced.size()==2);
+ CHECK(reduced[0]==(Rgba{60,53,40,170}));
+ CHECK(reduced[1]==(Rgba{200,175,133,255}));
+ const std::array tones{dark,dark,dark,dark,Rgba{96,96,96,255},dark,dark,dark,dark};
+ const auto details=reduceArtwork(tones,3,3,3,3);
+ CHECK(details[4]==(Rgba{106,106,106,255})&&details[0]==dark);
+});
 run("artwork seams select the matching column without changing either input",[]{
  std::vector<Rgba> a(20,Rgba{20,30,40,255}),b(20,Rgba{200,100,80,255});for(int y=0;y<5;y++)b[y*4+2]=a[y*4+2];auto before=b;auto seam=minimumArtworkSeam(a,b,4,5);CHECK(seam==std::vector<int>(5,2)&&b==before);
 });

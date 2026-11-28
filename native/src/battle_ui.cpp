@@ -11,18 +11,8 @@ SDL_Rect Desktop::battleCountBounds(const CombatStack& stack,Point center){
 void Desktop::battleCount(const CombatStack&stack,Point center){
  auto bounds=battleCountBounds(stack,center);
  Point p{bounds.x,bounds.y};
- auto&plate=images_["#classic-purple-count"];
- if(!plate.texture){
-  auto*surface=readSurface("assets/demo/pcx/cmnumwin.png",false,false);
-  if(surface){
-   for(int y=1;y<surface->h-1;++y)for(int x=1;x<surface->w-1;++x){
-    auto*pixel=static_cast<Uint8*>(surface->pixels)+y*surface->pitch+x*4;
-    pixel[0]=Uint8(int(pixel[0])*160/255);pixel[1]=Uint8(int(pixel[1])*60/255);pixel[2]=Uint8(int(pixel[2])*213/255);
-   }
-   plate={SDL_CreateTextureFromSurface(renderer_,surface),surface->w,surface->h};SDL_FreeSurface(surface);
-  }
- }
- SDL_Rect rect{p.x,p.y,bounds.w,11};if(plate.texture)SDL_RenderCopy(renderer_,plate.texture,nullptr,&rect);
+ SDL_Rect rect{p.x,p.y,bounds.w,11};
+ art("assets/demo/pcx/cmnumwin.png",rect,{},false,false,false,ArtworkTint::BattleCount);
  centerText(std::to_string(stack.count),rect,9,{255,255,255,255});
  // Keep health separate from quantity, with a fixed battle-start capacity:
  // casualties must not reset the surviving stack to a full health bar.
@@ -52,10 +42,29 @@ void Desktop::battleAction(const std::function<std::string()>& action){
 }
 void Desktop::battle(){
  const Battle*view=scene==Scene::Report?battleMotion_.retainedView():battleMotion_.view();if(!view&&game.battle)view=&*game.battle;if(!view){settle();return;}
- const auto&b=*view;bool busy=battleMotion_.active();if(!siegeArtwork(b)&&!redrawnBattle()){const char*backgrounds[]={"cmbkgrtr","cmbkdrtr","cmbkdes","cmbkdeck","cmbksntr","cmbkswmp","cmbkrgh","cmbksub","cmbklava","cmbksub"};std::string name=backgrounds[int(b.terrain)];if(!originalImage(name+".bmp",{0,0,800,556})&&!originalImage(name+".pcx",{0,0,800,556}))originalImage("cmbkgrtr.pcx",{0,0,800,556});}
+ const auto&b=*view;
+ const bool busy=battleMotion_.active();
+ redrawnBattleDrawn_=false;
+ if(!siegeArtwork(b)&&!redrawnBattle(b)){
+  const char*backgrounds[]={"cmbkgrtr","cmbkdrtr","cmbkdes","cmbkdeck","cmbksntr","cmbkswmp","cmbkrgh","cmbksub","cmbklava","cmbksub"};
+  std::string name=backgrounds[int(b.terrain)];
+  if(!originalImage(name+".bmp",{0,0,800,556})&&!originalImage(name+".pcx",{0,0,800,556}))
+   originalImage("cmbkgrtr.pcx",{0,0,800,556});
+ }
  // Hero class sprites and flags follow the heroes participating in this battle.
- int heroClass=heroClassId(game.hero.originalId);auto number=std::to_string(heroClass);if(heroClass==10||(heroClass>=12&&heroClass<=15))number="0"+number;auto heroAsset="ch"+std::string(number.size()<2?1:0,'0')+number+".def";if(!frame(heroAsset,0,0,{-25,-20,150,175}))frame("ch00.def",0,0,{-25,-20,150,175});
- if(game.heroes.contains(b.targetId)){int enemy=game.heroes.at(b.targetId).value.originalId;int enemyClass=heroClassId(enemy);auto n=std::to_string(enemyClass);if(enemyClass==10||(enemyClass>=12&&enemyClass<=15))n="0"+n;frame("ch"+std::string(n.size()<2?1:0,'0')+n+".def",0,0,{675,-20,150,175},true);frame("cmflagr.def",0,int(animationTime_/100),{735,15,17,15},false,false,false,game.heroes.at(b.targetId).owner);}
+ auto drawHero=[&](const Hero& hero,bool defender){
+  if(heroRider(hero,{defender?694:2,20,104,103},defender))return;
+  const int heroClass=heroClassId(hero.originalId);
+  auto number=std::to_string(heroClass);
+  if(number.size()<2||heroClass==10||(heroClass>=12&&heroClass<=15))number="0"+number;
+  const SDL_Rect canvas{defender?675:-25,-20,150,175};
+  if(!frame("ch"+number+".def",0,0,canvas,defender)&&!defender)frame("ch00.def",0,0,canvas);
+ };
+ drawHero(game.hero,false);
+ if(auto defender=game.heroes.find(b.targetId);defender!=game.heroes.end()){
+  drawHero(defender->second.value,true);
+  frame("cmflagr.def",0,int(animationTime_/100),{735,15,17,15},false,false,false,defender->second.owner);
+ }
  frame("cmflagl.def",0,int(animationTime_/100),{45,15,17,15},false,false,false,0);
  auto*active=busy?nullptr:game.current();const auto*hovered=busy?nullptr:battleTargetAt({mouseX_,mouseY_});auto aim=hovered?std::optional<Point>(Point{hovered->x,hovered->y}):battleHexAt({mouseX_,mouseY_});
  std::vector<Point> area;if(pendingSpell_>=0&&aim)area=game.spellArea(pendingSpell_,*aim);
@@ -78,7 +87,7 @@ void Desktop::battle(){
   const auto&unit=*stack;auto center=battleHexCenter({unit.x,unit.y});if(auto pose=battleMotion_.pose(unit.id))center={int(std::lround(pose->x)),int(std::lround(pose->y))};const auto&definition=Units[unit.unit];bool clone=unit.origin==StackOrigin::Clone;
   if(!combatImage(unit,2,false,active&&active->id==unit.id,hovered&&hovered->id==unit.id&&unit.team==1&&active&&active->team==0)){
    if(definition.portraitOnly)portrait(unit.unit,{center.x-25,center.y-48,50,55},clone);
-   else{auto&sheet=image("original/"+definition.asset);SDL_Rect source{0,0,std::min(sheet.w,definition.size==2?150:80),std::min(sheet.h,130)};art("original/"+definition.asset,{center.x-37,center.y-74,74,85},source,true,unit.team==1,clone);}
+   else{auto&sheet=image("original/"+definition.asset);SDL_Rect source{0,0,std::min(sheet.w,definition.size==2?150:80),std::min(sheet.h,130)};art("original/"+definition.asset,{center.x-37,center.y-74,74,85},source,true,unit.team==1,false,clone?ArtworkTint::Clone:ArtworkTint::None);}
   }
   if(clone)text("镜像",center.x-15,center.y-85,9,{135,195,255,255});
   battleCount(unit,center);
@@ -99,7 +108,7 @@ void Desktop::battle(){
  std::string message=battleMotion_.damageMessage().empty()?(b.log.empty()?"":b.log.back()):battleMotion_.damageMessage();
  if(pendingSpell_>=0)message=(pendingSpell_==Sacrifice?(sacrificeTarget_<0?"选择复生目标：":"选择牺牲部队："):"选择目标：")+Spells[pendingSpell_].name;
  else if(toastUntil_>SDL_GetTicks64()&&!toast_.empty())message=toast_;
- if(busy){if(battleMotion_.damageMessage().empty())message="正在播放战斗动作。";if(const auto*cue=battleMotion_.feedback())message=cue->type==GameEventType::SpellCast?"凯瑟琳施放"+Spells[cue->detail].name+"。":cue->type==GameEventType::CombatLuck?"幸运攻击！":cue->detail<0?"士气低落，失去行动。":"士气高涨，可以再次行动！";}else if(autoCombat_)message="自动战斗；再次点击交叉双剑或按 Esc 取消。";
+ if(busy){if(battleMotion_.damageMessage().empty())message="正在播放战斗动作。";if(const auto*cue=battleMotion_.feedback())message=cue->type==GameEventType::SpellCast?shownHeroName(game.hero)+"施放"+Spells[cue->detail].name+"。":cue->type==GameEventType::CombatLuck?"幸运攻击！":cue->detail<0?"士气低落，失去行动。":"士气高涨，可以再次行动！";}else if(autoCombat_)message="自动战斗；再次点击交叉双剑或按 Esc 取消。";
  else if(b.tacticsTeam>=0)message="战术布阵：选择己方部队后在高亮区域调整位置，点击完成布阵开始战斗。";else if(active&&active->unit==CatapultUnit)message="弹道术：点击尚未摧毁的城墙、城门或箭塔。";else if(b.moralePhase)message="士气额外行动等待阶段。";
  if(!busy&&pendingSpell_<0&&hovered&&b.tacticsTeam<0&&(!active||active->unit!=CatapultUnit)){
   const auto&unit=*hovered;message=Units[unit.unit].name+" × "+std::to_string(unit.count)+"  攻击 "+std::to_string(game.attackSkill(unit,game.canShoot(unit)))+"  防御 "+std::to_string(game.defense(unit))+"  速度 "+std::to_string(game.speed(unit))+"  总生命 "+std::to_string(unit.hp)+"/"+std::to_string(int64_t(unit.initialCount)*game.stackHealth(unit));

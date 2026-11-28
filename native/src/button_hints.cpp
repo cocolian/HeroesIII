@@ -30,11 +30,66 @@ std::string Desktop::buttonHintAt(Point p)const{
  }
  return {};
 }
+std::string Desktop::contextHintAt(Point p){
+ auto on=[&](SDL_Rect rect){
+  SDL_Point cursor{p.x,p.y};return SDL_PointInRect(&cursor,&rect);
+ };
+ const auto creature=[](int unit,int count){
+  const auto& u=Units[unit];
+  return u.name+" × "+std::to_string(count)+"\n基础攻击 "+std::to_string(u.attack)+
+         " · 防御 "+std::to_string(u.defense)+" · 生命 "+std::to_string(u.hp)+
+         " · 速度 "+std::to_string(u.speed);
+ };
+ if(scene==Scene::Adventure&&on(adventureMapRect())){
+  const Point tile=mapPoint(p);const auto* ground=game.tile(tile);
+  if(!ground)return {};
+  if(!ground->seen)return "未探索";
+  if(const auto* object=adventureObjectAt(p);object&&!object->name.empty()){
+   auto name=object->name;
+   if(object->type==ObjectType::Mine&&object->resource>=0&&object->resource<ResourceCount){
+    auto owner=object->owner<0?"中立":object->owner==game.currentOwner()?"己方":"敌方";
+    return name+" · "+owner+"\n每日 +"+std::to_string(Game::mineYield(object->resource))+" "+ResourceNames[object->resource];
+   }
+   if(object->type==ObjectType::Artifact&&object->sourceSubtype>=0){
+    auto effect=artifactEffectText(object->sourceSubtype);
+    if(!effect.empty())return name+"\n"+effect;
+   }
+   return name;
+  }
+  if(tile==game.hero.pos)return game.hero.name;
+  constexpr const char* names[]={"草地","泥地","沙地","水域","雪地","沼泽","粗糙地","地下","熔岩","岩石"};
+  return std::string(names[static_cast<int>(ground->terrain)])+(ground->road?" · 道路":"");
+ }
+ auto description=buttonHintAt(p);
+ if(scene==Scene::Town){
+  if(int layer=townLayerAt(p);layer>=0){
+   const auto& town=game.townDef();
+   const auto& buildings=town.layers[layer].needs;
+   if(!buildings.empty()){
+    const auto& building=town.buildings[buildings.front()];
+    return building.description.empty()?building.name:building.name+"\n"+building.description;
+   }
+  }
+  if(auto slot=townArmyAt(p);slot){
+   const auto& stack=(slot->first?game.town.garrison:game.hero.army)[slot->second];
+   if(!stack.empty())return creature(stack.unit,stack.count);
+  }
+ }
+ if(scene==Scene::Battle&&p.y<556){
+  if(const auto* target=battleTargetAt(p,true)){
+   auto stats=creature(target->unit,target->count);
+   if(Units[target->unit].shots>0)stats+="\n剩余弹药 "+std::to_string(target->shots);
+   return stats;
+  }
+ }
+ return description;
+}
 void Desktop::drawButtonHint(){
  hintBounds_.reset();
- auto description=buttonHintAt({mouseX_,mouseY_});
+ auto description=rightHelp_?contextHintAt({mouseX_,mouseY_}):buttonHintAt({mouseX_,mouseY_});
  const auto flags=SDL_GetWindowFlags(window_);
- if((!(flags&SDL_WINDOW_HIDDEN)&&!(flags&SDL_WINDOW_INPUT_FOCUS))||background_||mouseX_<0||mouseY_<0||mouseLeftDown_||(drag_&&dragged_)||marching_||touchPrimary_)description.clear();
+ if((!(flags&SDL_WINDOW_HIDDEN)&&!(flags&SDL_WINDOW_INPUT_FOCUS))||background_||mouseX_<0||mouseY_<0||mouseLeftDown_||(drag_&&dragged_)||
+    (!rightHelp_&&(marching_||touchPrimary_)))description.clear();
  if(description!=hintText_||hintScene_!=scene||std::abs(mouseX_-hintAnchor_.x)+std::abs(mouseY_-hintAnchor_.y)>3||animationTime_<hintSince_){
   hintText_=description;hintScene_=scene;hintAnchor_={mouseX_,mouseY_};hintSince_=animationTime_;
  }

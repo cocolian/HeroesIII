@@ -2,7 +2,12 @@
 #include <algorithm>
 
 namespace h3 {
-std::optional<AdventureVisit> Game::takeAdventureVisit(){auto result=std::move(adventureVisit_);adventureVisit_.reset();return result;}
+std::optional<AdventureVisit> Game::takeAdventureVisit(){
+ if(!adventureVisitQueue_.empty()){
+  AdventureVisit next=std::move(adventureVisitQueue_.front());adventureVisitQueue_.pop_front();return next;
+ }
+ auto next=std::move(adventureVisit_);adventureVisit_.reset();return next;
+}
 int Game::obelisksVisited()const{return int(std::count_if(objects.begin(),objects.end(),[](const auto&o){return o.type==ObjectType::Obelisk&&o.visited;}));}
 int Game::obelisksTotal()const{return int(std::count_if(objects.begin(),objects.end(),[](const auto&o){return o.type==ObjectType::Obelisk;}));}
 std::string Game::dig(){

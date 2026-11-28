@@ -40,8 +40,73 @@ void Desktop::performancePreview(const std::filesystem::path&directory,const std
  for(auto direction:directions)for(int f=0;f<8;++f){heroDirection_=direction;marching_=true;route_={{goal.x,goal.y,100}};fixedAnimationTime_=f*80;render();auto present=pixels();if(contribution.empty())screenshot(directory/"walking.png");game.activeHeroId=0;render();auto absent=pixels();game.activeHeroId=active;int count=0;for(size_t i=0;i<present.size();++i)count+=present[i]!=absent[i];contribution.push_back(count);}
  marching_=false;route_.clear();check(game.toJson()==original,"Render performance probe changed the save state");
  check(*std::min_element(contribution.begin(),contribution.end())>50,"Walking hero is hidden by an incorrectly ordered ground overlay");
+ // Compare the cached texture against the former per-tile drawing path.
+ // A well-explored large map exercises the case where draw calls used to grow
+ // with the revealed area.
+ const auto savedTiles=game.tiles;
+ const int savedLevel=game.mapLevel;
+ const SDL_Rect minimap{0,0,game.mapWidth,game.mapHeight};
+ auto drawReference=[&](SDL_Rect dest){
+  box(dest,{0,0,0,255});
+  const int scale=dest.w/game.mapWidth;
+  for(int y=0;y<game.mapHeight;++y)for(int x=0;x<game.mapWidth;++x){
+   const auto& tile=*game.tile({x,y});
+   if(!tile.seen)continue;
+   const auto color=tile.terrain==Terrain::Water?SDL_Color{28,67,72,255}:
+      tile.terrain==Terrain::Sand?SDL_Color{164,151,100,255}:SDL_Color{70,99,44,255};
+   box({dest.x+x*scale,dest.y+y*scale,scale,scale},color);
+  }
+ };
+ auto useCanvas=[&]{
+  check(SDL_SetRenderTarget(renderer_,canvas_.texture)==0,"Minimap test canvas unavailable");
+  SDL_RenderSetScale(renderer_,1,1);
+  SDL_RenderSetViewport(renderer_,nullptr);
+  SDL_RenderSetClipRect(renderer_,nullptr);
+ };
+ auto readMinimap=[&](SDL_Rect dest){
+  std::vector<Uint32> data(size_t(dest.w)*dest.h);
+  check(SDL_RenderReadPixels(renderer_,&dest,SDL_PIXELFORMAT_RGBA8888,data.data(),dest.w*4)==0,
+        "Minimap pixel read failed");
+  return data;
+ };
+ auto compareMinimap=[&](SDL_Rect dest){
+  drawReference(dest);
+  auto expected=readMinimap(dest);
+  drawMinimapTerrain(dest);
+  check(expected==readMinimap(dest),"Cached minimap differs from per-tile rendering");
+ };
+ useCanvas();
+ compareMinimap(minimap);
+ if(minimap.w*2<=canvas_.w&&minimap.h*2<=canvas_.h)
+  compareMinimap({0,0,minimap.w*2,minimap.h*2});
+ for(auto& tile:game.tiles)tile.seen=true;
+ compareMinimap(minimap);
+ const auto oldMinimapMs=measure(24,[&]{drawReference(minimap);SDL_RenderFlush(renderer_);});
+ const auto newMinimapMs=measure(24,[&]{drawMinimapTerrain(minimap);SDL_RenderFlush(renderer_);});
+ auto* changed=game.tile({0,0});
+ changed->seen=false;
+ compareMinimap(minimap);
+ changed->seen=true;
+ changed->terrain=changed->terrain==Terrain::Water?Terrain::Sand:Terrain::Water;
+ compareMinimap(minimap);
+ if(game.mapLevels>1){
+  game.mapLevel=(game.mapLevel+1)%game.mapLevels;
+  game.tile({0,0})->seen=false;
+  compareMinimap(minimap);
+ }
+ game.tiles=savedTiles;
+ game.mapLevel=savedLevel;
+ check(game.toJson()==original,"Minimap checks changed the save state");
+ SDL_SetRenderTarget(renderer_,nullptr);
+ resetRenderTextures(true);
+ render();
+ useCanvas();
+ compareMinimap(minimap);
+ SDL_SetRenderTarget(renderer_,nullptr);
  SDL_RendererInfo info{};SDL_GetRendererInfo(renderer_,&info);
- std::ofstream(directory/"performance-audit.json")<<nlohmann::json{{"renderer",info.name?info.name:""},{"window",{1280,800}},{"map",game.scenarioId},{"objects",game.objects.size()},{"decorations",game.decorations.size()},{"idleFrameMs",idleMs},{"hoverFrameMs",hoverMs},{"heroFrameMs",heroMs},{"pathMs",pathMs},{"saveMs",saveMs},{"autosaveEnqueueMeanMs",enqueueMs},{"writesFor20MarchingRequestsAndFinalFlush",writes},{"latestBackgroundSaveMatches",true},{"movingHeroPixelContributions",contribution},{"minimumMovingHeroPixels",*std::min_element(contribution.begin(),contribution.end())},{"exitChecks",exits},{"originalSaveWritten",false}}.dump(2)<<'\n';
+ std::ofstream(directory/"performance-audit.json")<<nlohmann::json{{"renderer",info.name?info.name:""},{"window",{1280,800}},{"map",game.scenarioId},{"objects",game.objects.size()},{"decorations",game.decorations.size()},{"idleFrameMs",idleMs},{"hoverFrameMs",hoverMs},{"heroFrameMs",heroMs},{"pathMs",pathMs},
+ {"exploredMinimapReferenceMs",oldMinimapMs},{"exploredMinimapCachedMs",newMinimapMs},
+ {"minimapPixelParity",true},{"minimapFogTerrainLayerAndResetChecks",true},{"saveMs",saveMs},{"autosaveEnqueueMeanMs",enqueueMs},{"writesFor20MarchingRequestsAndFinalFlush",writes},{"latestBackgroundSaveMatches",true},{"movingHeroPixelContributions",contribution},{"minimumMovingHeroPixels",*std::min_element(contribution.begin(),contribution.end())},{"exitChecks",exits},{"originalSaveWritten",false}}.dump(2)<<'\n';
  std::cout<<"Performance and 64 moving-hero frame probes completed\n";
 }
 }

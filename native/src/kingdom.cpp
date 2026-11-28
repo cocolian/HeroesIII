@@ -10,6 +10,61 @@ bool merge(Army&a,int unit,int n){for(auto&s:a)if(!s.empty()&&s.unit==unit){if(s
 Hero starter(int faction,int id){Hero h;h.name=Factions[faction].name+"英雄 "+std::to_string(id);h.originalId=faction*16;heroDefaults(h,h.originalId);h.army={Stack{faction*14,20},Stack{faction*14+2,6}};return h;}
 }
 void heroDefaults(Hero&h,int id){if(id<0||id>=156)return;h.originalId=id;auto stats=HeroPrimary[HeroClass[id]];h.attack=stats[0];h.defense=stats[1];h.power=stats[2];h.knowledge=stats[3];h.name=chineseMapText({},HeroNames[id]);h.skills=HeroStartingSkills[id];h.spells.fill(false);for(int spell:HeroStartingSpells[id])h.spells[spell]=true;h.spellbook=!HeroStartingSpells[id].empty()||HeroClass[id]%2==1;}
+const HeroAppearance* heroAppearance(const Hero& hero){
+ // Presentation only. Scenario conditions, save identities and specialties
+ // continue to use the original hero ID and the map's stored name.
+ struct Entry { int originalId; HeroAppearance appearance; std::string localizedName; };
+ static const auto appearances=[]{
+  std::array entries{
+   Entry{9,{0,"姜子牙"},{}}, Entry{144,{1,"哪吒"},{}}, Entry{80,{2,"杨戬"},{}},
+   Entry{6,{3,"闻仲"},{}}, Entry{136,{4,"云霄"},{}}, Entry{7,{5,"黄飞虎"},{}},
+   Entry{146,{0,"姜子牙"},{}}, Entry{96,{3,"闻仲"},{}},
+   Entry{23,{6,"雷震子"},{}}, Entry{102,{7,"崇黑虎"},{}}, Entry{148,{8,"黄天化"},{}},
+   Entry{98,{9,"郑伦"},{}}, Entry{152,{10,"姬发"},{}}, Entry{0,{11,"武吉"},{}},
+   Entry{16,{12,"龙吉公主"},{}}, Entry{32,{13,"太乙真人"},{}},
+   Entry{48,{14,"妲己"},{}}, Entry{64,{15,"申公豹"},{}}, Entry{112,{16,"土行孙"},{}},
+   Entry{128,{17,"金灵圣母"},{}}, Entry{131,{18,"鲁雄"},{}}
+  };
+  for(auto& entry:entries)entry.localizedName=chineseMapText({},HeroNames[entry.originalId]);
+  return entries;
+ }();
+ if(hero.originalId<0&&hero.name=="凯瑟琳")return &appearances.front().appearance;
+ for(const auto& entry:appearances){
+  if(hero.originalId==entry.originalId&&
+     (hero.name==HeroNames[entry.originalId]||hero.name==entry.localizedName))
+   return &entry.appearance;
+ }
+ // Editor maps can use one hero template for a different named character.
+ // Match both fields so Wayfarer's Yog does not also reskin Orrin as Wen Zhong.
+ struct Alias { int sourceId, appearanceId; const char* map; const char* name; std::string localizedName; HeroAppearance appearance={}; };
+ static const auto aliases=[&]{
+  std::array entries{
+   Alias{0,96,"wayfarer-1","Yog",{}},
+   Alias{7,7,"lord-of-the-rings-1","King Theoden",{}},
+   Alias{144,144,"empire-of-the-world-2-1","Maximus",{}},
+   Alias{102,102,"to-tame-a-land-1","Ukko",{}},
+   Alias{148,148,"war-of-seven-realms-1","Leon",{}},
+   Alias{98,98,"jennifers-dream-journey-1","酱油哥",{}},
+   Alias{152,152,"jedi-story-1","Liner Vister",{}},
+   Alias{152,152,"jedi-story-2","Liner Vister",{}},
+   Alias{152,152,"jedi-story-3","Liner Vister",{}}
+  };
+  for(auto& entry:entries){
+   entry.localizedName=chineseMapText(entry.map,entry.name);
+   const auto match=std::find_if(appearances.begin(),appearances.end(),[&](const auto& a){return a.originalId==entry.appearanceId;});
+   if(match!=appearances.end())entry.appearance=match->appearance;
+  }
+  return entries;
+ }();
+ for(const auto& alias:aliases)
+  if(hero.originalId==alias.sourceId&&alias.appearance.name&&
+     (hero.name==alias.name||hero.name==alias.localizedName))return &alias.appearance;
+ return nullptr;
+}
+std::string heroDisplayName(const Hero& hero){
+ if(const auto* appearance=heroAppearance(hero))return appearance->name;
+ return hero.name;
+}
 void Game::startingArmy(Hero&h){
  h.army={};if(h.originalId<0||h.originalId>=156)return;int chances[]={100,88,25},slot=0;
  for(int i=0;i<3;++i){const auto&def=HeroStartingArmies[h.originalId][i];if(i&&random()*100>=chances[i])continue;int count=def[1]+int(random()*(def[2]-def[1]+1));if(def[0]>=CreatureUnitCount){int artifact=def[0]==BallistaUnit?4:6;h.artifactIds.push_back(artifact);h.wornArtifacts.push_back(artifact);h.artifacts.push_back(artifactName(artifact));continue;}if(count>0)h.army[slot++]={def[0],count};}
@@ -26,7 +81,7 @@ void Game::syncHeroObjects(){
  std::erase_if(objects,[&](const auto&o){return o.properties.is_object()&&o.properties.contains("mapHero")&&(!heroes.contains(o.id)||o.id==activeHeroId);});
  for(const auto&[id,h]:heroes){if(id==activeHeroId)continue;auto*o=objectById(id);if(!o){Object next;next.id=id;next.type=ObjectType::EnemyHero;next.sourceClass=34;next.sprite=h.sprite;next.properties=h.properties;next.properties["mapHero"]=true;objects.push_back(next);o=&objects.back();}o->type=ObjectType::EnemyHero;o->properties["mapHero"]=true;o->name=h.value.name;o->owner=h.owner;o->pos=h.value.pos;o->anchor={h.value.pos.x+1,h.value.pos.y};o->level=h.level;o->army=h.value.army;}
 }
-bool Game::selectHero(int id){if(neutralOffer)return false;if(battle||report||!hero.levelChoices.empty())return false;auto at=heroes.find(id);if(at==heroes.end()||at->second.owner!=actingOwner)return false;storeHero();activeHeroId=id;hero=at->second.value;mapLevel=at->second.level;syncHeroObjects();for(const auto&o:objects)if(o.type==ObjectType::Town&&o.owner==actingOwner&&o.level==mapLevel&&o.pos==hero.pos){selectTown(o.id);break;}reveal();return true;}
+bool Game::selectHero(int id){if(pendingTreasure()||neutralOffer)return false;if(battle||report||!hero.levelChoices.empty())return false;auto at=heroes.find(id);if(at==heroes.end()||at->second.owner!=actingOwner)return false;storeHero();activeHeroId=id;hero=at->second.value;mapLevel=at->second.level;syncHeroObjects();for(const auto&o:objects)if(o.type==ObjectType::Town&&o.owner==actingOwner&&o.level==mapLevel&&o.pos==hero.pos){selectTown(o.id);break;}reveal();return true;}
 void Game::resetMapHeroes(){
  if(!imported()||!heroes.empty())return;if(!scenarioRules.contains("everOwnedTown")){scenarioRules["everOwnedTown"]=std::array<bool,8>{};for(const auto&o:objects)if(o.type==ObjectType::Town&&o.owner>=0)scenarioRules["everOwnedTown"][o.owner]=true;}int next=0;for(auto&o:objects)next=std::max(next,o.id);activeHeroId=scenarioRules.value("initialHeroSourceId",-1)>0?scenarioRules["initialHeroSourceId"].get<int>():++next;next=std::max(next,activeHeroId);repairArtifactLocks(hero);heroes[activeHeroId]={hero,0,mapLevel};if(scenarioRules.contains("initialHeroProperties")&&scenarioRules["initialHeroProperties"].is_object())heroes[activeHeroId].properties=scenarioRules["initialHeroProperties"];
  for(auto&o:objects)if((o.sourceClass==34||o.sourceClass==70)&&o.owner>=0){Hero h;const auto&p=o.properties;h.pos=o.pos;h.name=o.name;h.originalId=p.value("type",0);heroDefaults(h,h.originalId);h.name=p.value("name",h.name);h.army=o.army;if(!armyCount(h.army))startingArmy(h);if(p.contains("primary_skills")){auto&s=p["primary_skills"];h.attack=s.value("attack",2);h.defense=s.value("defense",2);h.power=s.value("spell_power",1);h.knowledge=s.value("knowledge",2);}h.xp=std::clamp(p.value("experience",0),0,1000000000);while(h.level<70&&h.xp>=experienceForLevel(h.level+1))++h.level;
@@ -42,7 +97,7 @@ void Game::resetMapHeroes(){
 std::string Game::recruitHero(){
  if(!imported()||battle||report||neutralOffer||result||!hero.levelChoices.empty())return "当前不能招募英雄。";storeHero();if(!hasTown()||!town.built[Tavern])return "需要在已拥有的城镇建造酒馆。";if(ownedHeroes().size()>=8)return "冒险地图最多同时拥有八名英雄。";if(resources[Gold]<2500)return "需要 2500 金币。";
  for(const auto&[id,h]:heroes)if(h.owner==actingOwner&&h.level==town.level&&h.value.pos==town.pos)return "请先将城门口的英雄移开。";
- int next=activeHeroId;for(auto&o:objects)next=std::max(next,o.id);for(auto&[id,h]:heroes)next=std::max(next,id);Hero h=starter(town.faction,next+1);for(int candidate=town.faction*16;candidate<std::min(144,town.faction*16+16);++candidate)if(std::none_of(heroes.begin(),heroes.end(),[&](auto&p){return p.second.value.originalId==candidate;})&&std::none_of(retiredHeroes.begin(),retiredHeroes.end(),[&](auto&r){return r.value.originalId==candidate;})){heroDefaults(h,candidate);break;}startingArmy(h);auto retired=std::find_if(retiredHeroes.begin(),retiredHeroes.end(),[&](auto&r){return r.owner==currentOwner()&&r.week==(day-1)/7;});bool rehired=retired!=retiredHeroes.end();if(rehired){h=retired->value;retiredHeroes.erase(retired);}h.keys=hero.keys;h.pos=town.pos;auto previous=hero;hero=h;h.maxMovement=movementAllowance();if(rehired)h.movement=std::min(h.movement,h.maxMovement);else{h.mana=maxMana();h.movement=h.maxMovement;}hero=previous;heroes[++next]={h,actingOwner,town.level};heroes[next].sprite=adventureHeroAsset(h);resources[Gold]-=2500;syncHeroObjects();if(!activeHeroId)selectHero(next);message(h.name+"已从酒馆加入，花费 2500 金币。");return log.back();
+ int next=activeHeroId;for(auto&o:objects)next=std::max(next,o.id);for(auto&[id,h]:heroes)next=std::max(next,id);Hero h=starter(town.faction,next+1);for(int candidate=town.faction*16;candidate<std::min(144,town.faction*16+16);++candidate)if(std::none_of(heroes.begin(),heroes.end(),[&](auto&p){return p.second.value.originalId==candidate;})&&std::none_of(retiredHeroes.begin(),retiredHeroes.end(),[&](auto&r){return r.value.originalId==candidate;})){heroDefaults(h,candidate);break;}startingArmy(h);auto retired=std::find_if(retiredHeroes.begin(),retiredHeroes.end(),[&](auto&r){return r.owner==currentOwner()&&r.week==(day-1)/7;});bool rehired=retired!=retiredHeroes.end();if(rehired){h=retired->value;retiredHeroes.erase(retired);}h.keys=hero.keys;h.pos=town.pos;auto previous=hero;hero=h;h.maxMovement=movementAllowance();if(rehired)h.movement=std::min(h.movement,h.maxMovement);else{h.mana=maxMana();h.movement=h.maxMovement;}hero=previous;heroes[++next]={h,actingOwner,town.level};heroes[next].sprite=adventureHeroAsset(h);resources[Gold]-=2500;syncHeroObjects();if(!activeHeroId)selectHero(next);message(heroDisplayName(h)+"已从酒馆加入，花费 2500 金币。");return log.back();
 }
 std::string Game::transferHeroArmy(int other,int from,int to,int amount){
  if(battle||report||neutralOffer||result||from<0||from>=7||to<0||to>=7||amount<=0)return "当前不能交换部队。";auto at=heroes.find(other);if(at==heroes.end()||at->second.owner!=actingOwner||at->second.level!=mapLevel||std::max(std::abs(at->second.value.pos.x-hero.pos.x),std::abs(at->second.value.pos.y-hero.pos.y))>1)return "两名英雄必须在相邻位置会面。";

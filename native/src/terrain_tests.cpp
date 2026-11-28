@@ -53,6 +53,36 @@ void Desktop::terrainRenderTests(const std::filesystem::path& directory){
  game=Game::create();for(auto&t:game.tiles)t.seen=true;zoom_=1;camX_=9;camY_=20;render();
  check(screenshot(directory/"terrain-restored-map.png"),"Restored adventure map screenshot failed");
  settings_.hdArtwork=true;render();check(screenshot(directory/"terrain-restored-map-hd.png"),"HD transition screenshot failed");
+ auto patch=[&](SDL_Rect logical){
+  SDL_Rect rect{int(logical.x*pixelScale_),int(logical.y*pixelScale_),
+      int(logical.w*pixelScale_),int(logical.h*pixelScale_)};
+  std::vector<Uint32> colors(size_t(rect.w)*rect.h);
+  check(SDL_SetRenderTarget(renderer_,canvas_.texture)==0,"Road test canvas unavailable");
+  const bool ok=SDL_RenderReadPixels(renderer_,&rect,SDL_PIXELFORMAT_RGBA32,colors.data(),rect.w*4)==0;
+  SDL_SetRenderTarget(renderer_,nullptr);
+  check(ok,"Road test readback failed");
+  return colors;
+ };
+ game.objects.clear();game.hero.pos={6,20};
+ for(auto& tile:game.tiles){
+  tile.terrain=Terrain::Grass;tile.variant=0;tile.originalView=49;tile.originalFlags=0;
+  tile.decor=Decor::None;tile.road=tile.river=false;
+ }
+ const auto p=mapScreen({10,14});
+ const SDL_Rect acrossRow{p.x-3,p.y+17,6,4};
+ render();const auto bareRoad=patch(acrossRow);
+ auto& road=*game.tile({10,14});
+ road.road=true;road.roadType=1;road.roadView=10;
+ render();
+ check(patch(acrossRow)!=bareRoad,"Imported road was clipped at the next row");
+ for(auto& tile:game.tiles){tile.originalView=-1;tile.road=false;}
+ const SDL_Rect acrossCorner{p.x+14,p.y-5,4,9};
+ render();const auto bareCorner=patch(acrossCorner);
+ game.tile({10,14})->road=true;
+ game.tile({11,13})->road=true;
+ render();
+ check(patch(acrossCorner)!=bareCorner&&!game.tile({11,14})->road,
+       "A diagonal road failed to draw its corner connector");
  std::ofstream(directory/"terrain-audit.json")<<nlohmann::json{{"originalDEFFrames",true},{"neighbourhoodsValidated",patterns},{"withheldOriginalCornerCases",6},{"variantsPerCorner",32},{"grassDirtAndSandTransitions",true},{"shorelineTransitions",true},{"innerAndOuterCorners",true},{"roadsAndRiversAboveTerrain",true},{"zooms",zooms},{"gameStateAndRngUnchanged",true},{"arbitraryOriginalMapPixelParityVerified",false},{"selection","stored H3M geometry calibration with original-pixel fallback; full scenarios not imported"}}.dump(2)<<'\n';
  settings_=previous;game=Game::create();scene=Scene::Town;zoom_=1;fixedAnimationTime_=0;SDL_SetWindowSize(window_,w,h);
 }

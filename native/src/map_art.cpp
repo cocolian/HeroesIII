@@ -10,7 +10,7 @@ SDL_Rect Desktop::mapSpriteCanvas(const std::string&name,Point position,bool vis
 }
 SDL_Rect Desktop::mapSpriteCanvasAt(const std::string&name,Point position,bool visitable,SDL_Rect map,const std::array<float,2>&camera)const{
  auto found=mapSpriteInfo_.find(name);if(found==mapSpriteInfo_.end())return {};const auto&info=found->second;Point offset=visitable?info.visitOffset:Point{};
- Point anchor{int(map.x+(position.x-offset.x+.5-camera[0])*32*zoom_+map.w/2),int(map.y+(position.y-offset.y+.5-camera[1])*32*zoom_+map.h/2)};
+ const Point anchor=mapScreenAt({position.x-offset.x,position.y-offset.y},map,camera);
  auto scale=[&](int n){return int(std::lround(n*zoom_));};
  int w=scale(info.width),h=scale(info.height);
  return {anchor.x+scale(16)-w,anchor.y+scale(16)-h,w,h};
@@ -21,10 +21,23 @@ void Desktop::mapSprite(const std::string&name,Point position,bool visitable,int
  frame(name,0,int(animationTime_/180),canvas,false,false,false,owner);
 }
 std::string Desktop::mapObjectAsset(const Object&o)const{return game.mapObjectAsset(o);}
+SDL_Rect Desktop::mapSpriteAnchorRange(SDL_Rect viewport,const std::array<float,2>& camera)const{
+ const float halfWidth=viewport.w/(64*zoom_),halfHeight=viewport.h/(64*zoom_);
+ // Sprites are anchored near their bottom-right corner. Include any anchor
+ // whose artwork could extend onto the screen, including at fractional zoom.
+ const int left=int(std::floor(camera[0]-halfWidth))-2;
+ const int top=int(std::floor(camera[1]-halfHeight))-2;
+ const int right=int(std::ceil(camera[0]+halfWidth))+(largestMapSprite_.x+31)/32+2;
+ const int bottom=int(std::ceil(camera[1]+halfHeight))+(largestMapSprite_.y+31)/32+2;
+ return {left,top,right-left,bottom-top};
+}
 void Desktop::adventureObjects(){
- struct Draw {Point pos;std::string asset;bool visitable=true;int owner=-2;bool heroFlag=false,boat=false,ground=false;};
+ struct Draw {Point pos;std::string asset;bool visitable=true;int owner=-2;bool heroFlag=false,boat=false,ground=false;const Hero* hero=nullptr;};
  std::vector<Draw> draws;
- auto clip=adventureMapRect();auto camera=mapCamera();
+ const auto clip=adventureMapRect();
+ const auto camera=mapCamera();
+ const auto range=mapSpriteAnchorRange(clip,camera);
+ const auto nearViewport=[&](Point p){const SDL_Point anchor{p.x,p.y};return SDL_PointInRect(&anchor,&range);};
  auto onScreen=[&](const std::string&asset,Point p,bool visitable){auto rect=mapSpriteCanvasAt(asset,p,visitable,clip,camera);return SDL_HasIntersection(&rect,&clip);};
  auto visible=[&](const std::string&asset,Point p,bool visitable){
   if(!onScreen(asset,p,visitable))return false;
@@ -32,7 +45,8 @@ void Desktop::adventureObjects(){
   for(int i=0;i<48;++i)if((t.blocked|t.visitable)&(uint64_t(1)<<i))if(auto*cell=game.tile({at.x-i%8,at.y-i/8});cell&&cell->seen)return true;
   return false;
  };
- for(int y=0;y<game.mapHeight;++y)for(int x=0;x<game.mapWidth;++x){
+ for(int y=std::max(0,range.y);y<std::min(game.mapHeight,range.y+range.h);++y)
+ for(int x=std::max(0,range.x);x<std::min(game.mapWidth,range.x+range.w);++x){
   const auto&t=*game.tile({x,y});
   if(t.decor==Decor::Tree&&visible("avlpntr0.def",{x,y},false))draws.push_back({{x,y},"avlpntr0.def",false});
   // Placement and pathfinding share the original four-cell mountain footprint.
@@ -40,8 +54,15 @@ void Desktop::adventureObjects(){
  }
  if(game.imported()){
   auto revealed=[&](Point p){for(int dy=-5;dy<=0;++dy)for(int dx=-7;dx<=0;++dx)if(auto*t=game.tile({p.x+dx,p.y+dy});t&&t->seen)return true;return false;};
-  for(const auto&d:game.decorations)if(d.level==game.mapLevel&&onScreen(d.sprite,d.anchor,false)&&revealed(d.anchor))draws.push_back({d.anchor,d.sprite,false,-2,false,false,d.ground});
-  for(const auto&o:game.objects)if(o.level==game.mapLevel&&o.type!=ObjectType::MapEvent){bool boat=game.heroes.contains(o.id)&&game.heroes.at(o.id).value.onBoat;auto asset=boat?"ab01_.def":mapObjectAsset(o);if(onScreen(asset,o.anchor,false)&&revealed(o.anchor))draws.push_back({o.anchor,std::move(asset),false,o.type==ObjectType::Town||o.type==ObjectType::Mine||o.type==ObjectType::EnemyHero||(o.sourceClass==42||(Game::dwellingLocation(o.sourceClass)&&o.sourceClass!=78))?o.owner:-2,o.sourceClass==34||o.sourceClass==70,boat,o.ground});}
+  for(const auto&d:game.decorations)if(d.level==game.mapLevel&&nearViewport(d.anchor)&&onScreen(d.sprite,d.anchor,false)&&revealed(d.anchor))draws.push_back({d.anchor,d.sprite,false,-2,false,false,d.ground});
+  for(const auto&o:game.objects)if(o.level==game.mapLevel&&o.type!=ObjectType::MapEvent&&nearViewport(o.anchor)){
+   auto at=game.heroes.find(o.id);
+   const Hero* hero=at==game.heroes.end()?nullptr:&at->second.value;
+   bool boat=hero&&hero->onBoat;
+   auto asset=boat?"ab01_.def":mapObjectAsset(o);
+   if(onScreen(asset,o.anchor,false)&&revealed(o.anchor))
+    draws.push_back({o.anchor,std::move(asset),false,o.type==ObjectType::Town||o.type==ObjectType::Mine||o.type==ObjectType::EnemyHero||(o.sourceClass==42||(Game::dwellingLocation(o.sourceClass)&&o.sourceClass!=78))?o.owner:-2,o.sourceClass==34||o.sourceClass==70,boat,o.ground,hero});
+  }
  }else for(const auto&o:game.objects){auto asset=mapObjectAsset(o);if(visible(asset,o.pos,true))draws.push_back({o.pos,std::move(asset),true,o.type==ObjectType::Town||o.type==ObjectType::Mine?o.owner:-2});}
  // Keep friendly heroes readable against tall scenery. The selected hero
  // is drawn last so the player's location stays visible at a visit tile.
@@ -53,10 +74,15 @@ void Desktop::adventureObjects(){
  bool routeDrawn=false;
  for(const auto& draw:draws){
   if(!draw.ground&&!routeDrawn){adventureRoute();routeDrawn=true;}
-  mapSprite(draw.asset,draw.pos,draw.visitable,draw.owner);
+  const bool rider=draw.hero&&adventureHeroRider(*draw.hero,draw.owner!=0);
+  if(!rider)mapSprite(draw.asset,draw.pos,draw.visitable,draw.owner);
   if(draw.heroFlag){
    auto flag=draw.boat?ownerArt_["colors"][ownerName(draw.owner)].value("boatFlag",std::string("abf01g.def")):ownerHeroFlag(draw.owner);
-   mapSprite(flag,draw.pos,false);
+   if(rider){
+    auto flagCanvas=mapSpriteCanvas(flag,draw.pos,false);
+    flagCanvas.x+=int(std::lround((draw.owner==0?-12:12)*zoom_));
+    frame(flag,0,int(animationTime_/180),flagCanvas);
+   }else mapSprite(flag,draw.pos,false);
   }
  }
  if(!routeDrawn)adventureRoute();
@@ -81,24 +107,73 @@ void Desktop::adventureTerrain(){
  auto clip=adventureMapRect();
  auto camera=mapCamera();int firstX=std::max(0,int(std::floor(camera[0]-clip.w/(64*zoom_)))-1),lastX=std::min(game.mapWidth,int(std::ceil(camera[0]+clip.w/(64*zoom_)))+1),firstY=std::max(0,int(std::floor(camera[1]-clip.h/(64*zoom_)))-1),lastY=std::min(game.mapHeight,int(std::ceil(camera[1]+clip.h/(64*zoom_)))+1);
  const Point around[]={{-1,-1},{0,-1},{1,-1},{1,0},{1,1},{0,1},{-1,1},{-1,0}};
+ const auto hasRoad=[&](Point p){
+  const auto* tile=game.tile(p);
+  return tile&&tile->road;
+ };
+ const auto practiceRoad=[&](Point p){
+  const auto* tile=game.tile(p);
+  if(!tile||tile->terrain==Terrain::Water)return false;
+  if(tile->road)return true;
+  // A diagonal step in the generated map needs an elbow on one side of
+  // the corner for the road art. Its footprint is only a visual connector.
+  Point west{p.x-1,p.y};
+  return hasRoad(west)&&
+      ((hasRoad({p.x,p.y-1})&&!hasRoad({west.x,p.y-1}))||
+       (hasRoad({p.x,p.y+1})&&!hasRoad({west.x,p.y+1})));
+ };
  auto connected=[&](const char*name,Point tile,bool river,SDL_Rect rect){
-  unsigned mask=0;for(int i=0;i<8;++i){if(river&&i%2==0)continue;auto*t=game.tile({tile.x+around[i].x,tile.y+around[i].y});if(t&&(river?t->river:t->road))mask|=1u<<i;}
+  unsigned mask=0;
+  for(int i=1;i<8;i+=2){
+   Point neighbour{tile.x+around[i].x,tile.y+around[i].y};
+   const auto* t=game.tile(neighbour);
+   if(river?(t&&t->river):practiceRoad(neighbour))mask|=1u<<i;
+  }
   if(mapArt_.contains("connectionFrames")){
    const auto&f=mapArt_["connectionFrames"][name][mask];frame(name,0,f["frame"],rect,f["flipX"],false,f["flipY"]);
   }
  };
+ struct Road {const Tile* tile;SDL_Rect rect;};
+ std::vector<Road> importedRoads;
+ const int half=int(std::lround(16*zoom_));
  for(int y=firstY;y<lastY;++y)for(int x=firstX;x<lastX;++x){
   Point tile{x,y};auto*t=game.tile(tile);bool visible=t->seen;
   if(!visible)for(auto d:around){auto*n=game.tile({x+d.x,y+d.y});visible=visible||(n&&n->seen);}
   if(!visible)continue;
-  auto p=mapScreen(tile),next=mapScreen({x+1,y+1});int half=int(std::lround(16*zoom_));SDL_Rect rect{p.x-half,p.y-half,next.x-p.x,next.y-p.y};
+  auto p=mapScreenAt(tile,clip,camera),next=mapScreenAt({x+1,y+1},clip,camera);
+  SDL_Rect rect{p.x-half,p.y-half,next.x-p.x,next.y-p.y};
+  if(t->originalView>=0&&t->road&&t->roadType>0&&t->roadType<4){
+   // An imported road spans the lower half of this tile and the upper
+   // half of the next row. Paint roads after terrain and rivers.
+   SDL_Rect road{rect.x,p.y,rect.w,rect.h};
+   if(SDL_HasIntersection(&road,&clip))importedRoads.push_back({t,road});
+  }
   if(!SDL_HasIntersection(&rect,&clip))continue;
   auto visual=terrainVisual(tile);frame(visual.asset,0,visual.frame,rect,visual.flipX,false,visual.flipY);
   if(t->originalView>=0){
-   const char*rivers[]={"","clrrvr.def","icyrvr.def","mudrvr.def","lavrvr.def"};const char*roads[]={"","dirtrd.def","gravrd.def","cobbrd.def"};
+   const char*rivers[]={"","clrrvr.def","icyrvr.def","mudrvr.def","lavrvr.def"};
    if(t->river&&t->riverType>0&&t->riverType<5)frame(rivers[t->riverType],0,t->riverView,rect,(t->originalFlags&4)!=0,false,(t->originalFlags&8)!=0);
-   if(t->road&&t->roadType>0&&t->roadType<4)frame(roads[t->roadType],0,t->roadView,rect,(t->originalFlags&16)!=0,false,(t->originalFlags&32)!=0);
-  }else if(t->terrain!=Terrain::Water){if(t->river)connected("clrrvr.def",tile,true,rect);if(t->road)connected("dirtrd.def",tile,false,rect);}
+  }else if(t->terrain!=Terrain::Water){
+   if(t->river)connected("clrrvr.def",tile,true,rect);
+   if(practiceRoad(tile))connected("dirtrd.def",tile,false,rect);
+  }
+ }
+ if(!importedRoads.empty()){
+  const char*roads[]={"","dirtrd.def","gravrd.def","cobbrd.def"};
+  const auto first=mapScreenAt({0,0},clip,camera);
+  const auto end=mapScreenAt({game.mapWidth,game.mapHeight},clip,camera);
+  SDL_Rect bounds{first.x-half,first.y-half,end.x-first.x,end.y-first.y};
+  SDL_Rect oldClip,roadClip;
+  const bool clipped=SDL_RenderIsClipEnabled(renderer_);
+  SDL_RenderGetClipRect(renderer_,&oldClip);
+  if(!clipped||SDL_IntersectRect(&bounds,&oldClip,&roadClip)){
+   SDL_RenderSetClipRect(renderer_,clipped?&roadClip:&bounds);
+   for(const auto& road:importedRoads){
+    const auto& t=*road.tile;
+    frame(roads[t.roadType],0,t.roadView,road.rect,(t.originalFlags&16)!=0,false,(t.originalFlags&32)!=0);
+   }
+   SDL_RenderSetClipRect(renderer_,clipped?&oldClip:nullptr);
+  }
  }
 }
 void Desktop::mapArtworkRenderTests(const std::filesystem::path&directory){

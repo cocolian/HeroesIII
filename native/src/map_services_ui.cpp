@@ -35,7 +35,7 @@ void Desktop::thievesGuildDialog(){
    heroPortrait(*p.bestHero,{x+7,358,48,33});const auto&h=*p.bestHero;
    const int stats[]={h.attack,h.defense,h.power,h.knowledge};const char*shortLabels[]={"攻","防","力","知"};
    for(int k=0;k<4;++k)text(std::string(shortLabels[k])+" "+std::to_string(stats[k]),x+6,393+11*k,9);
-   button({x+4,357,54,77},"",[]{},true,true,"最强英雄："+h.name);
+   button({x+4,357,54,77},"",[]{},true,true,"最强英雄："+shownHeroName(h));
   }
   centerText(p.owner==0?"玩家":"电脑",{x,450,62,20},12);
   if(p.bestCreature>=0){portrait(p.bestCreature,{x+6,482,50,48});button({x+6,482,50,48},"",[]{},true,true,Units[p.bestCreature].name);}

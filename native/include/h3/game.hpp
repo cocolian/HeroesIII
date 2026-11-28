@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <optional>
 #include <map>
@@ -40,7 +41,7 @@ struct MapDecoration {Point anchor;int level=0;std::string sprite;bool ground=fa
 bool originalGroundLayer(std::string_view scenario,std::string_view sprite,Point anchor,int level);
 struct AdventureTemplate {std::string_view asset;Point visitOffset{};uint64_t blocked=0,visitable=0;};
 const AdventureTemplate& adventureTemplate(std::string_view);
-struct AdventureVisit {ObjectType type;std::string title,message;Resources reward{};int spell=-1;int morale=0,luck=0;int sourceClass=-1;int objectId=0;};
+struct AdventureVisit {ObjectType type;std::string title,message;Resources reward{};int spell=-1;int morale=0,luck=0;int sourceClass=-1;int objectId=0;int artifact=-1;};
 enum SkillId {Offense,Archery,Armorer,Logistics,Wisdom,Intelligence,Mysticism,Leadership,AirMagic,FireMagic,WaterMagic,EarthMagic,LuckSkill,Pathfinding,Scouting,Diplomacy,Navigation,Ballistics,EagleEye,Necromancy,Estates,Scholar,Tactics,Artillery,Learning,Sorcery,Resistance,FirstAid,SkillCount};
 inline constexpr int OriginalSkills[]={Pathfinding,Archery,Logistics,Scouting,Diplomacy,Navigation,Leadership,Wisdom,Mysticism,LuckSkill,Ballistics,EagleEye,Necromancy,Estates,FireMagic,AirMagic,WaterMagic,EarthMagic,Scholar,Tactics,Artillery,Learning,Offense,Armorer,Intelligence,Sorcery,Resistance,FirstAid};
 inline constexpr int OriginalSkillIcons[]={22,1,23,2,7,24,8,6,15,14,16,17,9,0,3,4,5,10,11,12,13,18,19,20,21,25,26,27};
@@ -89,6 +90,7 @@ public:
  int mapWidth=MapW,mapHeight=MapH,mapLevels=1,mapLevel=0;
  std::string scenarioId,scenarioName;std::vector<MapDecoration> decorations;std::map<int,Town> settlements;int activeTownId=0;nlohmann::json scenarioRules;
  std::vector<RetiredHero> retiredHeroes;std::map<int,MapHero> heroes;int activeHeroId=0,actingOwner=0;std::array<Resources,8> playerResources{};std::array<std::vector<bool>,8> playerFog;std::vector<int> computerQueue;
+ const Object* pendingTreasure()const;std::string chooseTreasure(bool experience);
  std::vector<Tile> tiles=std::vector<Tile>(MapW*MapH);std::vector<Object> objects;std::optional<Battle> battle;std::optional<BattleReport> report;int result=0;std::vector<std::string> log;
  Point grailPos{6,22};bool grailFound=false;
  static Game create(uint32_t seed=1999,int faction=0);
@@ -148,6 +150,7 @@ private:
  int spellTeam_=0;bool innateSpell_=false;
  int casterPower()const;int& casterMana();int& casterRound();
  std::optional<AdventureVisit> adventureVisit_;
+ std::deque<AdventureVisit> adventureVisitQueue_;
  std::string applyVisit(int);
  int moraleBase(int team)const;int luckBase(int team)const;
  std::vector<GameEvent> events_;
@@ -158,8 +161,12 @@ private:
 };
 int armyCount(const Army&);int armyStacks(const Army&);int baseTier(int unit);int baseUnit(int unit);
 void heroDefaults(Hero&,int originalId);int secondarySpecialty(int);int heroRetreatUnit(const Hero&);int heroClassId(int);std::string adventureHeroAsset(const Hero&);int heroPrimary(const Hero&,int);
+struct HeroAppearance { int artwork; const char* name; };
+const HeroAppearance* heroAppearance(const Hero&);
+std::string heroDisplayName(const Hero&);
 std::string adventureSiteName(int sourceClass);
 std::string artifactName(int);
+std::string artifactEffectText(int);
 std::string skillDescription(int,int);
 Resources unitCost(int unit,int count=1);Resources startingResources(int difficulty,bool computer=false);
 struct FactionDef {std::string key,name,background,mapSprite;};

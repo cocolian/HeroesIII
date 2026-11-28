@@ -6,21 +6,21 @@
 
 namespace h3 {
 void Desktop::afterReport(){
- if(!game.battle&&!game.report&&game.hero.levelChoices.empty()&&!game.computerQueue.empty())game.computerTurns();
+ if(!game.battle&&!game.report&&!game.pendingTreasure()&&game.hero.levelChoices.empty()&&!game.computerQueue.empty())game.computerTurns();
  scene=!game.hero.levelChoices.empty()?Scene::Level:game.result?Scene::Outcome:Scene::Adventure;
  focus_=-1;marching_=false;route_.clear();destination_.reset();
  pendingSpell_=sacrificeTarget_=-1;autoCombat_=false;if(scene==Scene::Adventure)settle();
 }
 void Desktop::mapDialog(SDL_Rect dialog,Scene background){
- auto*target=SDL_GetRenderTarget(renderer_);auto&backdrop=images_["#outcome-backdrop"];
- if(!backdrop.texture){
-  backdrop={SDL_CreateTexture(renderer_,SDL_PIXELFORMAT_RGBA8888,SDL_TEXTUREACCESS_TARGET,800,600),800,600};
-  if(!backdrop.texture)throw std::runtime_error(SDL_GetError());
-  SDL_SetTextureBlendMode(backdrop.texture,SDL_BLENDMODE_NONE);SDL_SetTextureScaleMode(backdrop.texture,SDL_ScaleModeLinear);
- }
- // Compose tiled art on integer pixels first. SDL's independently rounded
- // copies otherwise leave cracks at fractional 4:3 scales such as 1280x800.
- SDL_SetRenderTarget(renderer_,backdrop.texture);SDL_RenderSetScale(renderer_,1,1);SDL_RenderSetClipRect(renderer_,nullptr);
+ auto* target=SDL_GetRenderTarget(renderer_);
+ const double outputScale=pixelScale_;
+ const int scale=artworkCanvasScale();
+ auto* backdrop=artworkCanvas(scale);
+ // Compose on an integer grid so adjacent frame and leather pieces meet
+ // cleanly. Use the display density when building the HD composite.
+ if(SDL_SetRenderTarget(renderer_,backdrop)!=0)throw std::runtime_error(SDL_GetError());
+ if(settings_.hdArtwork)pixelScale_=scale;
+ SDL_RenderSetScale(renderer_,float(scale),float(scale));SDL_RenderSetClipRect(renderer_,nullptr);
  SDL_SetRenderDrawColor(renderer_,7,6,5,255);SDL_RenderClear(renderer_);
  // Keep the completed map visible behind a persistent, explicit result.
  if(background==Scene::Battle)battle();else if(background==Scene::Town)town();else adventure();buttons_.clear();box({0,0,800,600},{0,0,0,170});
@@ -37,8 +37,9 @@ void Desktop::mapDialog(SDL_Rect dialog,Scene background){
  SDL_RenderSetClipRect(renderer_,nullptr);
  frame("dialgbox.def",0,0,{dialog.x,dialog.y,64,64});frame("dialgbox.def",0,1,{dialog.x+dialog.w-64,dialog.y,64,64});
  frame("dialgbox.def",0,2,{dialog.x,dialog.y+dialog.h-64,64,64});frame("dialgbox.def",0,3,{dialog.x+dialog.w-64,dialog.y+dialog.h-64,64,64});
- SDL_SetRenderTarget(renderer_,target);SDL_RenderSetScale(renderer_,float(pixelScale_),float(pixelScale_));SDL_RenderSetClipRect(renderer_,nullptr);
- SDL_Rect full{0,0,800,600};SDL_RenderCopy(renderer_,backdrop.texture,nullptr,&full);
+ pixelScale_=outputScale;
+ SDL_SetRenderTarget(renderer_,target);SDL_RenderSetScale(renderer_,float(outputScale),float(outputScale));SDL_RenderSetClipRect(renderer_,nullptr);
+ SDL_Rect full{0,0,800,600};SDL_RenderCopy(renderer_,backdrop,nullptr,&full);
 }
 void Desktop::outcome(){
  mapDialog({158,116,484,368});
@@ -46,7 +47,7 @@ void Desktop::outcome(){
  bool won=game.result>0;
  centerText(won?"地图胜利！":"战役失败",{180,140,440,46},32,gold);
  heroPortrait(game.hero,{204,210,58,64});
- text(game.imported()?(won?"已达成地图的胜利条件":"本次地图任务失败"):(won?"黑鸦堡已被占领":"凯瑟琳的部队已全军覆没"),285,210,19,gold);
+ text(game.imported()?(won?"已达成地图的胜利条件":"本次地图任务失败"):(won?"黑鸦堡已被占领":shownHeroName(game.hero)+"的部队已全军覆没"),285,210,19,gold);
  text(game.imported()?(won?"本次地图任务已完成。":"本次冒险已经结束。"):(won?"边境重归和平，任务完成。":"本次冒险已经结束。"),285,250,15,muted);
  centerText(game.imported()?game.scenarioName:"边境练习图",{180,300,440,25},16,gold);
  centerText("用时 "+std::to_string(game.day)+" 天    英雄等级 "+std::to_string(game.hero.level),{180,337,440,25},16);
