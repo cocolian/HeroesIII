@@ -219,9 +219,9 @@ void Desktop::saveControl(SDL_Rect bounds,const char* label,SaveIcon icon,std::f
  button(bounds,label,std::move(action),enabled,true,hint);
  const int fontSize=bounds.h>=52&&bounds.w>=180?16:12;
  int labelPixels=0;
- TTF_SizeUTF8(font(fontSize),label,&labelPixels,nullptr);
+ if(*label)TTF_SizeUTF8(font(fontSize),label,&labelPixels,nullptr);
  const int labelWidth=int(std::lround(labelPixels/pixelScale_));
- const int x=bounds.x+(bounds.w-labelWidth-19)/2;
+ const int x=bounds.x+(bounds.w-(*label?labelWidth+19:13))/2;
  const int y=bounds.y+(bounds.h-12)/2+(pressed?1:0);
  switch(icon){
   case SaveIcon::Folder:
@@ -264,7 +264,7 @@ void Desktop::saveControl(SDL_Rect bounds,const char* label,SaveIcon icon,std::f
    box({x+10,y+3,2,6},ink);
    break;
  }
- centerText(label,{x+19,bounds.y+(pressed?1:0),labelWidth,bounds.h},fontSize,ink);
+ if(*label)centerText(label,{x+19,bounds.y+(pressed?1:0),labelWidth,bounds.h},fontSize,ink);
 }
 void Desktop::menuLoad(){
  panel({62,58,696,496});

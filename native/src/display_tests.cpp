@@ -48,6 +48,8 @@ void Desktop::adventureArtworkRenderTests(const std::filesystem::path& directory
 void Desktop::displayRenderTests(const std::filesystem::path& directory){
  auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
  int oldW=0,oldH=0;SDL_GetWindowSize(window_,&oldW,&oldH);nlohmann::json sizes=nlohmann::json::array();
+ const bool tablet=tabletFrontEnd_;
+ tabletFrontEnd_=false;
  game=Game::create();scene=Scene::Adventure;settings_=ClientSettings{};fixedAnimationTime_=0;toastUntil_=0;
  camX_=17.5f;camY_=14.5f;zoom_=1;route_.clear();destination_.reset();marching_=false;mouseX_=mouseY_=-1;focus_=-1;
  const auto before=game.toJson();
@@ -149,12 +151,46 @@ void Desktop::displayRenderTests(const std::filesystem::path& directory){
   scene=Scene::Adventure;render();click({637+dx,228},false);check(scene==Scene::Hero,"Hero-list portrait did not open active hero details");
   hudSizes.push_back({{"canvas",{canvas.x,canvas.y}},{"allSevenResourcesInOwnCell",true},{"resourceGroupsCentered",true},{"portraitHitTargets",true}});
  }
+ SDL_SetWindowSize(window_,1133,744);
+ tabletFrontEnd_=true;
+ game=Game::create();scene=Scene::Adventure;camX_=17.5f;camY_=14.5f;zoom_=1;
+ mouseX_=mouseY_=-1;toastUntil_=0;render();
+ const auto tabletCanvas=canvasLogicalSize();
+ const auto tabletMap=adventureMapRect();
+ check(tabletCanvas==Point{1133,744}&&tabletMap.x==8&&tabletMap.y==8&&tabletMap.w==tabletCanvas.x-208&&tabletMap.h==tabletCanvas.y-82,
+       "The tablet toolbar did not leave room for the separate status and resource strips");
+ const auto tabletTile=mapScreen({17,14});
+ check(mapScreen({18,14}).x-tabletTile.x==32&&windowPoint(tabletTile)==tabletTile&&mapPoint(tabletTile)==Point{17,14},
+       "The tablet adventure layout rescaled the tiles or missed their touch coordinates");
+ const SDL_Rect statusSample{tabletMap.x+4,tabletCanvas.y-46,tabletMap.w-8,24};
+ const SDL_Rect mapSample{tabletMap.x+4,tabletMap.y+tabletMap.h-8,tabletMap.w-8,6};
+ check(buttonHintAt({statusSample.x+statusSample.w-20,statusSample.y+12}).empty(),
+       "A tablet action still covers the right end of the status strip");
+ auto statusBefore=pixels(statusSample),mapBefore=pixels(mapSample);
+ say("地图状态栏独立显示行动信息");render();
+ check(pixels(statusSample)!=statusBefore&&pixels(mapSample)==mapBefore,
+       "The tablet status message did not stay below the map");
+ toastUntil_=0;render();
+ check(screenshot(directory/"display-ipad-adventure.png"),"Tablet adventure screenshot failed");
+ auto practiceMap=game;
+ game.mapWidth=108;game.mapHeight=71;game.tiles.assign(game.mapWidth*game.mapHeight,Tile{});
+ render();
+ const auto fittedMini=adventureMinimapRect();
+ check(fittedMini.w==144&&std::abs(fittedMini.h-95)<=1,"Rectangular map did not fit the square minimap aperture");
+ const Point minimapRelease{fittedMini.x+fittedMini.w*3/4,fittedMini.y+fittedMini.h/4};
+ pointer(SDL_MOUSEBUTTONDOWN,{fittedMini.x+fittedMini.w/2,fittedMini.y+fittedMini.h/2});
+ pointer(SDL_MOUSEBUTTONUP,minimapRelease);
+ const float miniX=float(minimapRelease.x-fittedMini.x+.5f)*game.mapWidth/fittedMini.w;
+ const float miniY=float(minimapRelease.y-fittedMini.y+.5f)*game.mapHeight/fittedMini.h;
+ check(std::abs(camX_-miniX)<1.f&&std::abs(camY_-miniY)<1.f,"Rectangular minimap drag released at the wrong map position");
+ game=std::move(practiceMap);
+ tabletFrontEnd_=tablet;
  SDL_SetWindowSize(window_,800,600);game.hero.skills.fill(0);game.hero.xp=655;game.hero.mana=20;scene=Scene::Hero;render();
  auto emptyLeft=pixels({83,284,44,44}),emptyRight=pixels({225,284,44,44});
  game.hero.skills[Logistics]=1;game.hero.skills[Wisdom]=2;render();
  check(pixels({83,284,44,44})!=emptyLeft&&pixels({225,284,44,44})!=emptyRight,"Secondary skills did not render in the two original slots");
  check(screenshot(directory/"hud-hero-details.png"),"Hero details capture failed");
- std::ofstream(directory/"hud-layout-audit.json")<<nlohmann::json{{"sizes",hudSizes},{"twoSkillColumns",true}}.dump(2)<<'\n';
+ std::ofstream(directory/"hud-layout-audit.json")<<nlohmann::json{{"sizes",hudSizes},{"twoSkillColumns",true},{"tabletUnscaledMap",true},{"tabletStatusBelowMap",true},{"rectangularMinimapRelease",true}}.dump(2)<<'\n';
  std::ofstream(directory/"message-layout-audit.json")<<toastAudit.dump(2)<<'\n';
  game=Game::create();sourceSlot_=-1;pendingSpell_=-1;
  SDL_SetWindowSize(window_,oldW,oldH);scene=Scene::Town;route_.clear();destination_.reset();marching_=false;mouseX_=mouseY_=-1;fixedAnimationTime_=0;

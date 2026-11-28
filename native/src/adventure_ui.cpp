@@ -7,15 +7,37 @@
 namespace h3 {
 namespace {
 constexpr SDL_Color GoldColor{236,213,130,255},Muted{189,171,135,255},Brown{54,38,24,255};
+constexpr SDL_Rect MinimapAperture{22,27,144,144};
 bool inside(SDL_Rect r,Point p){return p.x>=r.x&&p.y>=r.y&&p.x<r.x+r.w&&p.y<r.y+r.h;}
+SDL_Rect minimapTileBounds(SDL_Rect map,int columns,int rows,Point tile){
+ // Assign a pixel to the tile under the pixel's center, as for clicks.
+ auto edge=[](int index,int extent,int count){return (index*extent+(count-1)/2)/count;};
+ const int left=edge(tile.x,map.w,columns),right=edge(tile.x+1,map.w,columns);
+ const int top=edge(tile.y,map.h,rows),bottom=edge(tile.y+1,map.h,rows);
+ return {map.x+left,map.y+top,right-left,bottom-top};
+}
 }
 Point Desktop::canvasLogicalSize()const{
  int w=0,h=0;SDL_GetWindowSize(window_,&w,&h);auto size=logicalCanvasSize(w,h,scene==Scene::Adventure);return {size[0],size[1]};
 }
-SDL_Rect Desktop::adventureMapRect()const{auto size=canvasLogicalSize();return {8,8,size.x-208,size.y-56};}
+SDL_Rect Desktop::adventureMapRect()const{
+ auto size=canvasLogicalSize();
+ return {8,8,size.x-208,size.y-(tabletFrontEnd_?82:56)};
+}
 SDL_Rect Desktop::adventureMinimapRect()const{
- auto size=canvasLogicalSize();int scale=std::max(1,std::min(144/game.mapWidth,144/game.mapHeight));
- return {size.x-170+(144-game.mapWidth*scale)/2,27+(144-game.mapHeight*scale)/2,game.mapWidth*scale,game.mapHeight*scale};
+ const auto size=canvasLogicalSize();
+ const int tiles=std::max(game.mapWidth,game.mapHeight);
+ const int width=(MinimapAperture.w*game.mapWidth+tiles/2)/tiles;
+ const int height=(MinimapAperture.h*game.mapHeight+tiles/2)/tiles;
+ return {size.x-192+MinimapAperture.x+(MinimapAperture.w-width)/2,
+         MinimapAperture.y+(MinimapAperture.h-height)/2,width,height};
+}
+void Desktop::panAdventureMinimap(Point point){
+ const auto map=adventureMinimapRect();
+ camX_=std::clamp((point.x-map.x+.5f)/map.w,0.f,1.f)*game.mapWidth;
+ camY_=std::clamp((point.y-map.y+.5f)/map.h,0.f,1.f)*game.mapHeight;
+ const auto camera=mapCamera();
+ camX_=camera[0];camY_=camera[1];
 }
 std::array<float,2> Desktop::mapCamera()const{
  auto map=adventureMapRect();float halfW=map.w/(64*zoom_),halfH=map.h/(64*zoom_);
@@ -210,14 +232,39 @@ void Desktop::drawMinimapTerrain(SDL_Rect dest){
  }
 
  // Keep a readable map even if a device cannot allocate or update the texture.
- const int scale=dest.w/width;
  for(int y=0;y<height;++y)for(int x=0;x<width;++x){
   const auto& tile=begin[y*width+x];
   if(!tile.seen)continue;
   Uint32 c=color(tile);
-  box({dest.x+x*scale,dest.y+y*scale,scale,scale},
+  box(minimapTileBounds(dest,width,height,{x,y}),
       {Uint8(c>>24),Uint8(c>>16),Uint8(c>>8),255});
  }
+}
+
+void Desktop::drawAdventureMinimap(int sidebarX,SDL_Rect viewport,const std::array<float,2>& camera){
+ auto aperture=MinimapAperture;aperture.x+=sidebarX;
+ box(aperture,{0,0,0,255});
+ const auto mini=adventureMinimapRect();
+ drawMinimapTerrain(mini);
+ auto span=[this](float center,int viewportSize,int pixels,int tiles){
+  const float half=viewportSize/(64*zoom_),scale=float(pixels)/tiles;
+  const int start=std::clamp(int(std::floor((center-half)*scale)),0,pixels-1);
+  const int end=std::clamp(int(std::ceil((center+half)*scale)),start+1,pixels);
+  return std::array<int,2>{start,end-start};
+ };
+ const auto [left,width]=span(camera[0],viewport.w,mini.w,game.mapWidth);
+ const auto [top,height]=span(camera[1],viewport.h,mini.h,game.mapHeight);
+ outline({mini.x+left,mini.y+top,width,height},{211,45,36,255});
+ for(const auto& object:game.objects){
+  if(object.level!=game.mapLevel||
+     !(object.type==ObjectType::Town||object.type==ObjectType::Mine||object.sourceClass==42||
+       (Game::dwellingLocation(object.sourceClass)&&object.sourceClass!=78)))continue;
+  const auto* tile=game.tile(object.pos);
+  if(tile&&tile->seen)
+   box(minimapTileBounds(mini,game.mapWidth,game.mapHeight,object.pos),ownerColor(object.owner));
+ }
+ if((!game.imported()||game.activeHeroId)&&game.tile(game.hero.pos))
+  box(minimapTileBounds(mini,game.mapWidth,game.mapHeight,game.hero.pos),ownerColor(0));
 }
 
 void Desktop::adventure(){
@@ -227,51 +274,175 @@ void Desktop::adventure(){
  adventureTerrain();
  adventureObjects();
  adventureFog();SDL_RenderSetClipRect(renderer_,nullptr);
- // Keep minimap cells square and show the actual expanded viewport.
- box({side+22,27,144,144},{0,0,0,255});auto mini=adventureMinimapRect();int miniScale=mini.w/game.mapWidth;
- drawMinimapTerrain(mini);
- for(const auto& o:game.objects){
-  if(o.level!=game.mapLevel||
-     !(o.type==ObjectType::Town||o.type==ObjectType::Mine||o.sourceClass==42||
-       (Game::dwellingLocation(o.sourceClass)&&o.sourceClass!=78)))continue;
-  const auto* tile=game.tile(o.pos);
-  if(tile&&tile->seen)
-   box({mini.x+o.pos.x*miniScale,mini.y+o.pos.y*miniScale,miniScale,miniScale},ownerColor(o.owner));
+ drawAdventureMinimap(side,clip,camera);
+ const bool tablet=tabletFrontEnd_;
+ const int heroTop=sizeCanvas.y-(tablet?216:201);
+ const int commandStep=std::clamp((heroTop-199)/8,22,33);
+ const int commandsBottom=tablet?197+8*commandStep:399;
+ const int rosterRows=tablet?7:5;
+ const int rosterStep=tablet?(commandsBottom-228)/rosterRows:32;
+ const int rosterHeight=tablet?rosterStep-1:32;
+ const SDL_Color hudDark{42,32,26,255},hudLine{130,98,64,255};
+ const auto player=ownerColor(0);
+ if(tablet){
+  box({side+3,193,186,heroTop-193},hudDark);
+  box({side+4,193,184,2},player);
+  outline({side+3,193,186,commandsBottom-192},hudLine);
  }
- int left=std::clamp(int(std::floor(camX_-clip.w/(64*zoom_))),0,game.mapWidth-1),right=std::clamp(int(std::ceil(camX_+clip.w/(64*zoom_))),left+1,game.mapWidth);
- int top=std::clamp(int(std::floor(camY_-clip.h/(64*zoom_))),0,game.mapHeight-1),bottom=std::clamp(int(std::ceil(camY_+clip.h/(64*zoom_))),top+1,game.mapHeight);
- outline({mini.x+left*miniScale,mini.y+top*miniScale,(right-left)*miniScale,(bottom-top)*miniScale},{211,45,36,255});
- box({mini.x+game.hero.pos.x*miniScale,mini.y+game.hero.pos.y*miniScale,miniScale,miniScale},ownerColor(0));
- heroPortrait(game.hero,{619+dx,212,48,32});
- int movementHeight=int(30.*std::clamp(game.hero.movement/double(std::max(1,game.hero.maxMovement)),0.,1.));
- int manaHeight=int(30.*std::clamp(game.hero.mana/double(std::max(1,game.maxMana())),0.,1.));
- box({611+dx,213,4,30},{20,28,17,255});box({611+dx,243-movementHeight,4,movementHeight},{54,166,50,255});
- box({669+dx,213,4,30},{16,23,36,255});box({669+dx,243-manaHeight,4,manaHeight},{56,102,211,255});
- frame("itpa.def",0,2+game.town.faction*2+(game.town.built[Castle]?18:0),{747+dx,212,48,32});
- box({609+dx,399+dy,183,174},Brown);heroPortrait(game.hero,{615+dx,403+dy,56,64});text(shownHeroName(game.hero),682+dx,403+dy,12,GoldColor);text("攻 防 力 知",676+dx,426+dy,10);
- text(std::to_string(game.primarySkill(0))+"  "+std::to_string(game.primarySkill(1))+"  "+std::to_string(game.primarySkill(2))+"  "+std::to_string(game.primarySkill(3)),681+dx,445+dy,11);
  auto openHero=[this]{scene=Scene::Hero;focus_=-1;};
- button({615+dx,403+dy,56,64},"",openHero,true,true,"打开当前英雄详情（H）");
- for(int i=0;i<7;i++){auto&s=game.hero.army[i];SDL_Rect r{615+dx+i%4*43,474+dy+i/4*47,41,44};outline(r,Muted);if(!s.empty()){portrait(s.unit,{r.x+1,r.y+1,39,40});text(std::to_string(s.count),r.x+3,r.y+30,10);}}
- auto heroIds=game.ownedHeroes();heroListPage_=std::clamp(heroListPage_,0,std::max(0,(int(heroIds.size())-1)/5));for(size_t row=0;row<5&&heroListPage_*5+row<heroIds.size();++row){int id=heroIds[heroListPage_*5+row];SDL_Rect rect{615+dx,212+int(row)*32,56,32};heroPortrait(game.heroes[id].value,{rect.x,rect.y,48,32});text(std::to_string(row+1),rect.x+43,rect.y+17,9);if(id==game.activeHeroId)outline(rect,GoldColor);button(rect,"",[this,id,openHero]{if(id==game.activeHeroId)openHero();else activateHero(id);},true,true,shownHeroName(game.heroes[id].value)+(game.heroes[id].sleeping?"（休眠）":"")+(id==game.activeHeroId?"：打开英雄详情":"：点击选择并居中此英雄"));}
- if(!heroIds.empty()){button({615+dx,197,56,14},"",[this]{--heroListPage_;},heroListPage_>0,true,"上一页英雄");button({615+dx,380,56,14},"",[this]{++heroListPage_;},(heroListPage_+1)*5<int(heroIds.size()),true,"下一页英雄");}
- std::vector<int>townIds;if(game.imported())for(const auto&o:game.objects)if(o.type==ObjectType::Town&&o.owner==0)townIds.push_back(o.id);townListPage_=std::clamp(townListPage_,0,std::max(0,(int(townIds.size())-1)/5));for(int row=0;row<5&&townListPage_*5+row<int(townIds.size());++row){int id=townIds[townListPage_*5+row];const auto&t=id==game.activeTownId?game.town:game.settlements.at(id);SDL_Rect rect{749+dx,212+row*32,42,32};frame("itpa.def",0,2+t.faction*2+(t.built[Castle]?18:0),rect);if(id==game.activeTownId)outline(rect,GoldColor);button(rect,"",[this,id]{game.selectTown(id);scene=Scene::Town;focus_=-1;},true,true,"管理城镇："+game.objectById(id)->name);}
- if(!townIds.empty()){button({749+dx,197,42,14},"",[this]{--townListPage_;},townListPage_>0,true,"上一页城镇");button({749+dx,380,42,14},"",[this]{++townListPage_;},(townListPage_+1)*5<int(townIds.size()),true,"下一页城镇");}
+ const auto heroIds=game.ownedHeroes();
+ const bool hasHero=!game.imported()||std::find(heroIds.begin(),heroIds.end(),game.activeHeroId)!=heroIds.end();
+ heroListPage_=std::clamp(heroListPage_,0,std::max(0,(int(heroIds.size())-1)/rosterRows));
+ std::vector<int>townIds;
+ if(game.imported())for(const auto& object:game.objects)if(object.type==ObjectType::Town&&object.owner==0)townIds.push_back(object.id);
+ townListPage_=std::clamp(townListPage_,0,std::max(0,(int(townIds.size())-1)/rosterRows));
+ auto rosterEntry=[&](int row,bool town){
+  return SDL_Rect{(town?749:615)+dx,212+row*rosterStep,town?42:56,rosterHeight};
+ };
+ if(tablet)for(int row=0;row<rosterRows;++row)for(bool town:{false,true}){
+  const auto r=rosterEntry(row,town);
+  box(r,{49,39,31,255});
+  outline(r,hudLine);
+ }
+ auto heroSlotPortrait=[&](const Hero& hero,SDL_Rect r){
+  const int width=std::min(48,r.h*3/2);
+  heroPortrait(hero,{r.x+4+(48-width)/2,r.y,width,r.h});
+ };
+ const auto firstHero=rosterEntry(0,false);
+ const auto firstTown=rosterEntry(0,true);
+ if(!tablet||(!game.imported()&&hasHero))heroSlotPortrait(game.hero,firstHero);
+ if(hasHero){
+  const int meterHeight=firstHero.h-2, bottom=firstHero.y+firstHero.h-1;
+  const auto fraction=[](int current,int maximum){return std::clamp(current/double(std::max(1,maximum)),0.,1.);};
+  const int movementHeight=int(meterHeight*fraction(game.hero.movement,game.hero.maxMovement));
+  const int manaHeight=int(meterHeight*fraction(game.hero.mana,game.maxMana()));
+  box({611+dx,213,4,meterHeight},{20,28,17,255});
+  box({611+dx,bottom-movementHeight,4,movementHeight},{54,166,50,255});
+  box({669+dx,213,4,meterHeight},{16,23,36,255});
+  box({669+dx,bottom-manaHeight,4,manaHeight},{56,102,211,255});
+ }
+ auto townSlotPortrait=[&](const Town& t,SDL_Rect r){
+  const int width=std::min(42,r.h*42/32);
+  frame("itpa.def",0,2+t.faction*2+(t.built[Castle]?18:0),{r.x+(r.w-width)/2,r.y,width,r.h});
+ };
+ if(!tablet)frame("itpa.def",0,2+game.town.faction*2+(game.town.built[Castle]?18:0),{747+dx,212,48,32});
+ else if(!game.imported()&&game.hasTown())townSlotPortrait(game.town,firstTown);
+ for(int row=0;row<rosterRows&&heroListPage_*rosterRows+row<int(heroIds.size());++row){
+  const int id=heroIds[heroListPage_*rosterRows+row];
+  const auto& entry=game.heroes.at(id);
+  const auto r=rosterEntry(row,false);
+  if(tablet)heroSlotPortrait(entry.value,r);
+  else heroPortrait(entry.value,{r.x,r.y,48,r.h});
+  text(std::to_string(heroListPage_*rosterRows+row+1),r.x+43,r.y+r.h-15,9);
+  if(id==game.activeHeroId)outline(r,GoldColor);
+  button(r,"",[this,id,openHero]{if(id==game.activeHeroId)openHero();else activateHero(id);},true,true,
+         shownHeroName(entry.value)+(entry.sleeping?"（休眠）":"")+(id==game.activeHeroId?"：打开英雄详情":"：点击选择并居中此英雄"));
+ }
+ for(int row=0;row<rosterRows&&townListPage_*rosterRows+row<int(townIds.size());++row){
+  const int id=townIds[townListPage_*rosterRows+row];
+  const auto& t=id==game.activeTownId?game.town:game.settlements.at(id);
+  const auto r=rosterEntry(row,true);
+  townSlotPortrait(t,r);
+  if(id==game.activeTownId)outline(r,GoldColor);
+  button(r,"",[this,id]{game.selectTown(id);scene=Scene::Town;focus_=-1;},true,true,"管理城镇："+game.objectById(id)->name);
+ }
+ auto rosterPager=[&](bool town,int count,int& page){
+  if(count==0)return;
+  const auto r=rosterEntry(0,town);
+  for(bool next:{false,true}){
+   const SDL_Rect area{r.x,next?(tablet?commandsBottom-14:380):197,r.w,14};
+   const bool enabled=next?(page+1)*rosterRows<count:page>0;
+   if(tablet){
+    box(area,hudDark);outline(area,hudLine);
+    centerText(next?"⌄":"⌃",area,11,enabled?GoldColor:Muted);
+   }
+   button(area,"",[pageIndex=&page,next]{*pageIndex+=next?1:-1;},enabled,true,
+          std::string(next?"下一页":"上一页")+(town?"城镇":"英雄"));
+  }
+ };
+ rosterPager(false,int(heroIds.size()),heroListPage_);
+ rosterPager(true,int(townIds.size()),townListPage_);
+ if(heroIds.empty()&&hasHero)button(firstHero,"",openHero,true,true,"英雄详情：属性、部队、阵型和魔法书（H）");
+ if(townIds.empty())button(firstTown,"",[this]{if(game.hasTown())scene=Scene::Town;},game.hasTown(),true,"进入城镇界面，建设与招募部队（T）");
+
+ if(tablet){
+  box({side+4,heroTop,184,190},hudDark);
+  outline({side+4,heroTop,184,190},hudLine);
+  box({side+5,heroTop+1,182,2},player);
+ }else box({609+dx,399+dy,183,174},Brown);
+ if(!tablet||hasHero){
+  const SDL_Rect portraitArea{615+dx,heroTop+4,56,64};
+  heroPortrait(game.hero,portraitArea);
+  button(portraitArea,"",openHero,true,true,"打开当前英雄详情（H）");
+  if(tablet){
+   const SDL_Rect nameArea{side+70,heroTop+7,112,24};
+   SDL_RenderSetClipRect(renderer_,&nameArea);
+   text(shownHeroName(game.hero),nameArea.x+1,nameArea.y,13,GoldColor);
+   SDL_RenderSetClipRect(renderer_,nullptr);
+   constexpr const char* attributes[]={"攻","防","力","知"};
+   for(int i=0;i<4;++i){
+    const SDL_Rect cell{side+70+i*28,heroTop+34,26,36};
+    box(cell,{57,41,30,255});
+    outline(cell,hudLine);
+    centerText(attributes[i],{cell.x,cell.y,cell.w,15},10,Muted);
+    centerText(std::to_string(game.primarySkill(i)),{cell.x,cell.y+15,cell.w,20},12,GoldColor);
+   }
+  }else{
+   text(shownHeroName(game.hero),682+dx,403+dy,12,GoldColor);
+   text("攻 防 力 知",676+dx,426+dy,10);
+   text(std::to_string(game.primarySkill(0))+"  "+std::to_string(game.primarySkill(1))+"  "+std::to_string(game.primarySkill(2))+"  "+std::to_string(game.primarySkill(3)),681+dx,445+dy,11);
+  }
+  for(int i=0;i<ArmySlots;++i){
+   const auto& stack=game.hero.army[i];
+   const SDL_Rect r{615+dx+i%4*43,heroTop+(tablet?78:75)+i/4*47,41,44};
+   if(tablet)box(r,{53,40,30,255});
+   outline(r,tablet?hudLine:Muted);
+   if(stack.empty())continue;
+   portrait(stack.unit,{r.x+1,r.y+1,39,40});
+   if(tablet)box({r.x+1,r.y+r.h-13,r.w-2,12},{31,23,19,232});
+   text(std::to_string(stack.count),r.x+3,r.y+30,10);
+  }
+ }else centerText("当前没有英雄",{side+9,heroTop+10,174,36},13,Muted);
+
  std::string rollover;
  auto centerHero=[this]{camX_=game.hero.pos.x+.5f;camY_=game.hero.pos.y+.5f;mouseX_=mouseY_=-1;};
- if(heroIds.empty())button({615+dx,212,56,32},"",openHero,true,true,"英雄详情：属性、部队、阵型和魔法书（H）");
- if(townIds.empty())button({749+dx,212,42,32},"",[this]{if(game.hasTown())scene=Scene::Town;},game.hasTown(),true,"进入城镇界面，建设与招募部队（T）");
- auto control=[&](SDL_Rect original,const std::string&label,std::function<void()> action,bool enabled=true){SDL_Rect rect{original.x+dx,original.y,original.w,original.h};if(!enabled)box(rect,{0,0,0,115});button(rect,"",std::move(action),enabled,true,label);if(inside(rect,{mouseX_,mouseY_}))rollover=label;};
- control({680,197,31,30},"王国总览：查看英雄、城镇、驻军与日收入",[this]{scene=Scene::Overview;overviewPage_=0;});
- control({712,197,31,30},game.mapLevels==2?"当前为"+std::string(game.mapLevel?"地下":"地上")+"层；通过地下通道抵达另一层":"地上/地下切换：本地图没有地下层",[]{},false);
- control({680,229,31,30},"任务记录：查看已触发的地图剧情和奖励",[this]{scene=Scene::Journal;journalPage_=0;},game.imported());
- control({712,229,31,30},"英雄休眠：切换当前英雄的休眠状态",[this]{if(game.heroes.contains(game.activeHeroId))game.heroes[game.activeHeroId].sleeping=!game.heroes[game.activeHeroId].sleeping;persist();},game.imported());
- control({680,261,31,30},"移动英雄（M）：先点击地图规划路线，再点击此按钮行军",[this]{marching_=!route_.empty();},!route_.empty());
- control({712,261,31,30},"打开魔法书（C）；需要先在魔法行会购买魔法书",[this]{openSpellbook();},game.hero.spellbook);
- control({680,293,31,30},"藏宝图（P）：查看方尖碑揭开的圣杯位置；在目标格按 D 挖掘",[this]{scene=Scene::Puzzle;marching_=false;});
- control({712,293,31,30},"系统选项",[this]{openOptions();});
- control({680,325,63,28},"选择下一位英雄（N）",[this,centerHero]{auto ids=game.ownedHeroes();std::erase_if(ids,[this](int id){return game.heroes[id].sleeping;});if(ids.size()<2){centerHero();return;}auto at=std::find(ids.begin(),ids.end(),game.activeHeroId);activateHero(at==ids.end()||++at==ids.end()?ids.front():*at);});
- control({680,358,63,29},"结束回合（E）：结算城镇及矿山收入，恢复行动力",[this]{say(game.endDay());persist();settle();},!game.result);
+ auto control=[&](int row,int column,const char* caption,const std::string& hint,std::function<void()> action,bool enabled=true){
+  constexpr int desktopY[]={197,229,261,293,325,358};
+  const SDL_Rect r{680+dx+std::max(0,column)*32,tablet?197+row*commandStep:desktopY[row],
+                   column<0?63:31,tablet?commandStep-2:row==4?28:row==5?29:30};
+  if(tablet&&row==5){
+   saveControl(r,"",column==0?SaveIcon::Disk:SaveIcon::Folder,std::move(action),enabled,hint);
+  }else{
+   if(tablet){
+    box(r,enabled?SDL_Color{75,52,39,255}:hudDark);
+    outline(r,hudLine);
+    centerText(caption,r,11,enabled?GoldColor:Muted);
+   }else if(!enabled)box(r,{0,0,0,115});
+   button(r,"",std::move(action),enabled,true,hint);
+  }
+  if(inside(r,{mouseX_,mouseY_}))rollover=hint;
+ };
+ control(0,0,"王国","王国总览：查看英雄、城镇、驻军与日收入",[this]{scene=Scene::Overview;overviewPage_=0;});
+ control(0,1,"图层",game.mapLevels==2?"当前为"+std::string(game.mapLevel?"地下":"地上")+"层；通过地下通道抵达另一层":"地上/地下切换：本地图没有地下层",[]{},false);
+ control(1,0,"任务","任务记录：查看已触发的地图剧情和奖励",[this]{scene=Scene::Journal;journalPage_=0;},game.imported());
+ control(1,1,"休眠","英雄休眠：切换当前英雄的休眠状态",[this]{if(game.heroes.contains(game.activeHeroId))game.heroes[game.activeHeroId].sleeping=!game.heroes[game.activeHeroId].sleeping;persist();},game.imported()&&(!tablet||hasHero));
+ control(2,0,"行军","移动英雄（M）：先点击地图规划路线，再点击此按钮行军",[this]{marching_=!route_.empty();},!route_.empty());
+ control(2,1,"魔法","打开魔法书（C）；需要先在魔法行会购买魔法书",[this]{openSpellbook();},game.hero.spellbook&&(!tablet||hasHero));
+ control(3,0,"藏宝","藏宝图（P）：查看方尖碑揭开的圣杯位置；在目标格按 D 挖掘",[this]{scene=Scene::Puzzle;marching_=false;});
+ control(3,1,"设置","系统选项",[this]{openOptions();});
+ if(tablet){
+  control(4,0,"定位","将地图视野移到当前英雄",centerHero,hasHero);
+  control(4,1,"帮助","查看地图和战斗的触屏操作",[this]{scene=Scene::Help;focus_=-1;});
+  control(5,0,"快存","将当前进度写入快速存档（S）",[this]{saveManually();},sessionActive_);
+  control(5,1,"读档","打开本地存档列表",[this]{openMenuLoad();});
+ }
+ control(tablet?6:4,-1,"下一英雄","选择下一位英雄（N）",[this,centerHero]{
+  auto ids=game.ownedHeroes();std::erase_if(ids,[this](int id){return game.heroes[id].sleeping;});
+  if(ids.size()<2){centerHero();return;}
+  auto at=std::find(ids.begin(),ids.end(),game.activeHeroId);
+  activateHero(at==ids.end()||++at==ids.end()?ids.front():*at);
+ },!tablet||hasHero);
+ control(tablet?7:5,-1,"结束回合","结束回合（E）：结算城镇及矿山收入，恢复行动力",[this]{say(game.endDay());persist();settle();},!game.result);
  if(rollover.empty()&&inside(clip,{mouseX_,mouseY_}))if(auto*object=adventureObjectAt({mouseX_,mouseY_})){
   auto hero=game.heroes.find(object->id);
   rollover=hero==game.heroes.end()?object->name:shownHeroName(hero->second.value);
@@ -284,16 +455,39 @@ void Desktop::adventure(){
   if(object->sourceClass==42)rollover+=(object->owner==0?"（己方）":"（未占领）")+std::string("：航海行动力 +500 / 日");
   if(object->type==ObjectType::Mine)rollover+=(object->owner==0?"（己方）":"（未占领）")+std::string("：每日 +")+std::to_string(Game::mineYield(object->resource))+" "+ResourceNames[object->resource];
  }
- const int saveX=clip.x+clip.w-146;
- const SDL_Rect status{9,sizeCanvas.y-45,saveX-15,18};
- box(status,Brown);
- SDL_RenderSetClipRect(renderer_,&status);
- text(!rollover.empty()?rollover:toastUntil_>SDL_GetTicks64()?toast_:game.log.empty()?"冒险地图":game.log.back(),14,sizeCanvas.y-43,10,GoldColor,status.w-10);
- SDL_RenderSetClipRect(renderer_,nullptr);
- button({saveX,sizeCanvas.y-47,69,24},"快存",[this]{saveManually();},sessionActive_,false,"将当前进度写入快速存档（S）");
- button({saveX+75,sizeCanvas.y-47,69,24},"读档",[this]{openMenuLoad();},true,false,"打开本地存档列表");
- resourceBar(sizeCanvas.y-22,sizeCanvas.x-200);
- if(!originalImage("aresbar.pcx",{606+dx,sizeCanvas.y-22,189,19},SDL_Rect{595,0,199,22}))box({606+dx,sizeCanvas.y-22,189,19},{132,18,12,255});
- text("第 "+std::to_string((game.day-1)/28+1)+" 月  第 "+std::to_string((game.day-1)%28/7+1)+" 周  第 "+std::to_string((game.day-1)%7+1)+" 日",613+dx,sizeCanvas.y-20,10);
+ static const std::string defaultStatus="冒险地图";
+ const auto& statusText=!rollover.empty()?rollover:toastUntil_>SDL_GetTicks64()?toast_:game.log.empty()?defaultStatus:game.log.back();
+ const int footerY=sizeCanvas.y-22;
+ const int month=(game.day-1)/28+1,week=(game.day-1)%28/7+1,day=(game.day-1)%7+1;
+ if(tablet){
+  const SDL_Rect status{8,sizeCanvas.y-46,side-16,24};
+  box(status,hudDark);outline(status,hudLine);
+  const SDL_Rect line{status.x+8,status.y+2,status.w-16,status.h-4};
+  SDL_RenderSetClipRect(renderer_,&line);
+  int pixels=0;
+  TTF_SizeUTF8(font(11),statusText.c_str(),&pixels,nullptr);
+  if(pixels>line.w*pixelScale_)text(statusText,line.x,line.y+3,11,GoldColor);
+  else centerText(statusText,line,11,GoldColor);
+  SDL_RenderSetClipRect(renderer_,nullptr);
+  box({4,footerY,side-8,20},hudDark);
+  box({4,footerY,side-8,1},hudLine);
+  const int resourceWidth=std::clamp((side-16)*2/3,ResourceCount*72,side-16);
+  resourceBar(footerY+1,resourceWidth,side-8-resourceWidth);
+  const SDL_Rect calendar{side+4,footerY,184,20};
+  box(calendar,hudDark);outline(calendar,hudLine);
+  centerText(std::to_string(month)+" 月  ·  "+std::to_string(week)+" 周  ·  "+std::to_string(day)+" 日",calendar,11,GoldColor);
+ }else{
+  const int saveX=clip.x+clip.w-146;
+  const SDL_Rect status{9,sizeCanvas.y-45,saveX-15,18};
+  box(status,Brown);
+  SDL_RenderSetClipRect(renderer_,&status);
+  text(statusText,14,sizeCanvas.y-43,10,GoldColor,status.w-10);
+  SDL_RenderSetClipRect(renderer_,nullptr);
+  button({saveX,sizeCanvas.y-47,69,24},"快存",[this]{saveManually();},sessionActive_,false,"将当前进度写入快速存档（S）");
+  button({saveX+75,sizeCanvas.y-47,69,24},"读档",[this]{openMenuLoad();},true,false,"打开本地存档列表");
+  resourceBar(footerY,sizeCanvas.x-200);
+  if(!originalImage("aresbar.pcx",{606+dx,footerY,189,19},SDL_Rect{595,0,199,22}))box({606+dx,footerY,189,19},{132,18,12,255});
+  text("第 "+std::to_string(month)+" 月  第 "+std::to_string(week)+" 周  第 "+std::to_string(day)+" 日",613+dx,sizeCanvas.y-20,10);
+ }
 }
 }

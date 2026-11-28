@@ -177,11 +177,10 @@ void Desktop::touchRenderTests(const std::filesystem::path& directory){
  tap({600,80});check(scene==Scene::Menu&&menuView_==MenuView::NewGame,"Touch New Game failed");
  render();tap({630,280});check(scene==Scene::Maps,"Touch single-player entry failed");
  render();tap({630,560});check(scene==Scene::Adventure,"Touch scenario start failed");
- tabletFrontEnd_=tablet;
  camX_=4.5;camY_=20.5;zoom_=1;render();auto tile=mapScreen({7,21});tap(tile);tap(tile);check(marching_&&!route_.empty(),"Touch route selection/second tap did not march");
  for(int step=0;step<30&&marching_;step++){fixedAnimationTime_=*fixedAnimationTime_+10000;tick();}
  check(game.hero.pos==Point{7,21}&&game.resources[Gold]==11500,"Touch exploration/chest pickup failed");
- auto state=game.toJson();route_.clear();destination_.reset();render();auto map=adventureMapRect();Point start{map.x+map.w/2,map.y+map.h/2};auto camera=mapCamera();finger(SDL_FINGERDOWN,1,start);finger(SDL_FINGERUP,1,{start.x-64,start.y});render();check(!drag_&&!mouseLeftDown_&&std::abs(mapCamera()[0]-camera[0])>.5&&game.toJson()==state,"Touch final release did not pan map cleanly");
+ auto state=game.toJson();route_.clear();destination_.reset();render();auto map=adventureMapRect();Point start{map.x+map.w/2,map.y+map.h/2};auto camera=mapCamera();finger(SDL_FINGERDOWN,1,raw(start));finger(SDL_FINGERUP,1,raw({start.x-64,start.y}));render();check(!drag_&&!mouseLeftDown_&&std::abs(mapCamera()[0]-camera[0])>.5&&game.toJson()==state,"Touch final release did not pan map cleanly");
  camX_=10.5f;camY_=12.5f;
  Point mine{};const Object* visibleMine=nullptr;
  for(const auto& object:game.objects)if(object.type==ObjectType::Mine){
@@ -203,7 +202,7 @@ void Desktop::touchRenderTests(const std::filesystem::path& directory){
  game.tile(minePos)->seen=false;
  check(contextHintAt(mine)=="未探索","Context help revealed an unseen object");
  game.tile(minePos)->seen=true;
- auto mini=adventureMinimapRect();finger(SDL_FINGERDOWN,1,{mini.x+mini.w/4,mini.y+mini.h/4});finger(SDL_FINGERUP,1,{mini.x+mini.w*3/4,mini.y+mini.h*3/4});check(!minimapDragging_,"Touch minimap retained capture");
+ auto mini=adventureMinimapRect();finger(SDL_FINGERDOWN,1,raw({mini.x+mini.w/4,mini.y+mini.h/4}));finger(SDL_FINGERUP,1,raw({mini.x+mini.w*3/4,mini.y+mini.h*3/4}));check(!minimapDragging_,"Touch minimap retained capture");
  camX_=18;camY_=14;
  const auto left=raw({start.x-35,start.y}),right=raw({start.x+105,start.y}),out=raw({start.x+175,start.y});
  auto worldX=[&](Point a,Point b){
@@ -220,6 +219,30 @@ void Desktop::touchRenderTests(const std::filesystem::path& directory){
  finger(SDL_FINGERUP,2,hudFinger);finger(SDL_FINGERUP,1,mapFinger);
  check(zoom_==z&&!destination_&&game.toJson()==state,"Pinch started on HUD altered map zoom or route");
  toastUntil_=0;render();check(screenshot(directory/"touch-ipad-mini-map.png"),"Touch map screenshot failed");
+ auto controlCenter=[&](const char* hint){
+  const auto found=std::find_if(buttons_.begin(),buttons_.end(),[&](const Button& control){
+   return control.hint.starts_with(hint);
+  });
+  check(found!=buttons_.end()&&found->enabled,"Expected iPad touch control was missing or disabled");
+  const auto& r=found->rect;
+  if(scene==Scene::Adventure)check(r.x>=map.x+map.w,"An iPad action overlaps the adventure map viewport");
+  return Point{r.x+r.w/2,r.y+r.h/2};
+ };
+ tap(controlCenter("系统选项"));
+ check(scene==Scene::Options&&game.toJson()==state,"The iPad options tap triggered gameplay");
+ key(SDLK_ESCAPE,KMOD_NONE);render();
+ const auto previousSaveDirectory=saveDir_;
+ saveDir_=directory/"test-saves"/"ipad-adventure";
+ tap(controlCenter("将当前进度写入快速存档"));
+ Game saved;
+ std::string saveError;
+ check(saved.load(saveDir_/"manual.json",saveError)&&saved.toJson()==state,"The iPad sidebar quick-save did not write the current map state");
+ render();tap(controlCenter("打开本地存档列表"));
+ check(scene==Scene::Menu&&menuView_==MenuView::Load,"The iPad sidebar load tap did not open the save list");
+ render();tap(controlCenter("读取选中的存档"));
+ check(scene==Scene::Adventure&&game.toJson()==state,"The iPad sidebar save/load round trip changed the map state");
+ saveDir_=previousSaveDirectory;
+ tabletFrontEnd_=tablet;
  game=Game::create();scene=Scene::Town;render();
  Point building{-1,-1};
  for(int y=20;y<370&&building.x<0;y+=3)for(int x=20;x<780;x+=3)

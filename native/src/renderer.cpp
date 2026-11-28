@@ -312,12 +312,12 @@ void Desktop::loadSave(const std::filesystem::path& path,const std::string& labe
 void Desktop::settle(){if(battleMotion_.active()){scene=Scene::Battle;return;}if(!game.battle)autoCombat_=false;if(game.battle)scene=Scene::Battle;else if(game.neutralOffer){scene=Scene::Neutral;marching_=false;}else if(game.report)scene=Scene::Report;else if(!game.hero.levelChoices.empty())scene=Scene::Level;else if(game.pendingTreasure()){if(scene!=Scene::Treasure)treasureSelection_=-1;scene=Scene::Treasure;marching_=false;route_.clear();destination_.reset();}else if(game.pendingPandora()){scene=Scene::Pandora;marching_=false;route_.clear();destination_.reset();}else if(game.result&&scene==Scene::Adventure)scene=Scene::Outcome;else if(scene==Scene::Adventure){if(auto notice=game.takeAdventureVisit()){visitPopup_=std::move(notice);visitPage_=0;visitMessage_.clear();scene=visitPopup_->type==ObjectType::Obelisk?Scene::Puzzle:Scene::Visit;if(auto*o=game.objectById(visitPopup_->objectId);o&&(o->sourceClass==33||o->sourceClass==219)&&o->owner==game.currentOwner()&&o->visitableAt(game.hero.pos)){garrisonObject_=o->id;sourceSlot_=-1;armyReturn_=Scene::Adventure;scene=Scene::Army;visitPopup_.reset();}focus_=-1;marching_=false;route_.clear();destination_.reset();}else if(const auto*o=game.objectAt(game.hero.pos);o&&o->type==ObjectType::TradingPost)openMarket(o->id);}}
 void Desktop::title(const std::string&s,std::optional<Scene> back){panel({12,10,776,580});text(s,34,27,21,GoldColor);if(back)button({700,22,65,28},"返回",[this,back]{scene=*back;sourceSlot_=-1;});}
 std::string Desktop::cost(const Resources&r)const{std::string s;for(int i=0;i<ResourceCount;i++)if(r[i]){if(!s.empty())s+="  ";s+=std::to_string(r[i])+ResourceNames[i];}return s;}
-void Desktop::resourceBar(int y,int width){
+void Desktop::resourceBar(int y,int width,int left){
  constexpr int height=19,sourceCell=85,sourceHeight=22,edge=2,iconStart=3,iconWidth=24,gap=3;
  constexpr int order[]={Wood,Mercury,Ore,Sulfur,Crystal,Gems,Gold};
  const SDL_Rect crops[]={{375,427,34,40},{18,426,33,40},{214,427,40,40},{180,427,33,40},{263,427,35,40},{298,427,30,40},{336,427,39,40}};
  for(int column=0;column<ResourceCount;column++){
-  const int resource=order[column],x=5+column*width/ResourceCount;
+  const int resource=order[column],x=left+column*width/ResourceCount;
   const int cell=(column+1)*width/ResourceCount-column*width/ResourceCount;
   const std::string amount=std::to_string(game.resources[resource]);
   int fontSize=10,pixels=0;
@@ -470,7 +470,7 @@ void Desktop::report(){
 }
 void Desktop::help(){
 #ifdef __IPHONEOS__
- title("触屏操作指南",Scene::Menu);
+ title("触屏操作指南",sessionActive_?Scene::Adventure:Scene::Menu);
  text("点击目标规划路线，再次点击同一目标开始移动。",40,100,16);
  text("单指拖动地图，双指分开放大、合拢缩小。",40,160,16);
  text("先选部队来源，长按目标栏位，可选择拆分数量。",40,220,16);
@@ -515,7 +515,7 @@ void Desktop::render(){animationTime_=fixedAnimationTime_.value_or(SDL_GetTicks6
  else SDL_RenderCopy(renderer_,canvas_.texture,nullptr,&full);
  SDL_RenderPresent(renderer_);if(scene!=Scene::Loading)updateAudio();}
 void Desktop::click(Point p,bool shift){if(scene==Scene::Adventure&&inside(adventureMapRect(),p)){if(game.result)return;if(pendingAdventure_>=0){auto error=game.castAdventure(pendingAdventure_,mapPoint(p));say(error);if(error.empty()){pendingAdventure_=-1;camX_=game.hero.pos.x+.5f;camY_=game.hero.pos.y+.5f;persist();}settle();return;}if(marching_){marching_=false;say("已停止移动；原路线保留。");return;}auto*object=adventureObjectAt(p);if(object&&object->type==ObjectType::EnemyHero&&object->owner==0&&game.heroes.contains(object->id)&&std::max(std::abs(object->pos.x-game.hero.pos.x),std::abs(object->pos.y-game.hero.pos.y))<=1){meetingHero_=object->id;say(game.meetHero(meetingHero_));persist();scene=Scene::Meeting;return;}auto goal=object?object->visitPosition(mapPoint(p)):mapPoint(p);if(goal==game.hero.pos){if(game.visiting()&&!game.guardingMonster(goal))scene=Scene::Town;else if(object){int id=object->id;say(game.visit(id));persist();settle();}else scene=Scene::Hero;return;}if(destination_&&*destination_==goal){marching_=!route_.empty();return;}auto route=game.path(goal);if(route.empty()){route_.clear();destination_.reset();say("尚未探索，或没有安全路线；请先攻击挡路的野兵。");return;}route_=std::move(route);destination_=goal;if(!settings_.showPath)marching_=true;int n=0;for(auto&s:route_)n+=s.cost;say("路线 "+std::to_string(route_.size())+" 格 / "+std::to_string(n)+" 行动力"+(game.guardingMonster(goal,true)?"；目标有野兵守卫，抵达时先进入战斗。":"")+(settings_.showPath?"；再次点击或按 M 行军。":"；正在移动。"));return;}
- if(scene==Scene::Adventure){auto mini=adventureMinimapRect();if(inside(mini,p)){camX_=float(p.x-mini.x)/mini.w*game.mapWidth;camY_=float(p.y-mini.y)/mini.h*game.mapHeight;return;}}(void)shift;for(auto it=buttons_.rbegin();it!=buttons_.rend();++it)if(it->contains(p)){if(!it->enabled)return;auto action=it->action;focus_=-1;marching_=false;if(audio_)audio_->effect("button.wav");action();return;}}
+ if(scene==Scene::Adventure&&inside(adventureMinimapRect(),p)){panAdventureMinimap(p);return;}(void)shift;for(auto it=buttons_.rbegin();it!=buttons_.rend();++it)if(it->contains(p)){if(!it->enabled)return;auto action=it->action;focus_=-1;marching_=false;if(audio_)audio_->effect("button.wav");action();return;}}
 void Desktop::key(SDL_Keycode code,SDL_Keymod mod){
  if((mod&KMOD_GUI)&&code==SDLK_q){requestQuit();return;}
  if(code==SDLK_ESCAPE&&!sessionActive_&&(scene==Scene::Help||scene==Scene::Codex)){
@@ -625,7 +625,7 @@ void Desktop::tick(){updateTouchHold(SDL_GetTicks());uint64_t now=fixedAnimation
  if(scene==Scene::Battle&&game.current()&&(game.current()->team==1||game.current()->effects[Berserk]>0||autoCombat_)&&now>=nextAI_){nextAI_=now+550;battleAction([this]{game.ai();return std::string{};});}}
 void Desktop::movePointer(Point p){
  mouseX_=p.x;mouseY_=p.y;
- if(minimapDragging_&&scene==Scene::Adventure){auto mini=adventureMinimapRect();camX_=std::clamp(float(p.x-mini.x)/mini.w*game.mapWidth,0.f,float(game.mapWidth));camY_=std::clamp(float(p.y-mini.y)/mini.h*game.mapHeight,0.f,float(game.mapHeight));auto camera=mapCamera();camX_=camera[0];camY_=camera[1];}
+ if(minimapDragging_&&scene==Scene::Adventure)panAdventureMinimap(p);
  if(marketDragging_&&scene==Scene::Market)marketAmount(p.x);
  if(recruitDragging_&&scene==Scene::Recruit)recruitAmount(p.x);
  if(optionsDragging_>=0&&scene==Scene::Options)optionVolume(optionsDragging_,mouseX_);
