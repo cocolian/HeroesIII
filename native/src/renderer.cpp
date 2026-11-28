@@ -3,6 +3,7 @@
 #include "h3/battle_layout.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
@@ -281,13 +282,16 @@ void Desktop::flushAutosave(){if(autosaveDirty_){bool was=marching_;marching_=fa
 void Desktop::saveManually(){
  if(!sessionActive_){say("请先开始或读入一局游戏。");return;}
  std::string error;
- say(game.save(saveDir_/"manual.json",error)?"手动存档已保存。":"保存失败："+error);
+ say(game.save(saveDir_/"manual.json",error)?"快速存档已保存。":"保存失败："+error);
 }
 void Desktop::load(bool automatic,bool fallback){
- showLoading(2);
- flushAutosave();
  auto path=saveDir_/(automatic?"autosave.json":"manual.json");
  if(fallback&&!std::filesystem::exists(path)){automatic=true;path=saveDir_/"autosave.json";}
+ loadSave(path,automatic?"自动存档":"快速存档");
+}
+void Desktop::loadSave(const std::filesystem::path& path,const std::string& label){
+ showLoading(2);
+ flushAutosave();
  std::string error;
  if(!game.load(path,error)){say("读取失败："+error);return;}
  sessionActive_=true;
@@ -302,7 +306,7 @@ void Desktop::load(bool automatic,bool fallback){
  sourceSlot_=-1;armyReturn_=Scene::Adventure;visitPopup_.reset();
  pendingAdventure_=pendingSpell_=sacrificeTarget_=-1;pendingCreature_=false;
  marketObject_=marketLots_=0;
- say(automatic?"自动存档已读取。":"手动存档已读取。");
+ say("已读取「"+label+"」。");
  settle();
 }
 void Desktop::settle(){if(battleMotion_.active()){scene=Scene::Battle;return;}if(!game.battle)autoCombat_=false;if(game.battle)scene=Scene::Battle;else if(game.neutralOffer){scene=Scene::Neutral;marching_=false;}else if(game.report)scene=Scene::Report;else if(!game.hero.levelChoices.empty())scene=Scene::Level;else if(game.pendingTreasure()){if(scene!=Scene::Treasure)treasureSelection_=-1;scene=Scene::Treasure;marching_=false;route_.clear();destination_.reset();}else if(game.pendingPandora()){scene=Scene::Pandora;marching_=false;route_.clear();destination_.reset();}else if(game.result&&scene==Scene::Adventure)scene=Scene::Outcome;else if(scene==Scene::Adventure){if(auto notice=game.takeAdventureVisit()){visitPopup_=std::move(notice);visitPage_=0;visitMessage_.clear();scene=visitPopup_->type==ObjectType::Obelisk?Scene::Puzzle:Scene::Visit;if(auto*o=game.objectById(visitPopup_->objectId);o&&(o->sourceClass==33||o->sourceClass==219)&&o->owner==game.currentOwner()&&o->visitableAt(game.hero.pos)){garrisonObject_=o->id;sourceSlot_=-1;armyReturn_=Scene::Adventure;scene=Scene::Army;visitPopup_.reset();}focus_=-1;marching_=false;route_.clear();destination_.reset();}else if(const auto*o=game.objectAt(game.hero.pos);o&&o->type==ObjectType::TradingPost)openMarket(o->id);}}
@@ -539,17 +543,31 @@ void Desktop::key(SDL_Keycode code,SDL_Keymod mod){
  // A terminal result stays visible until the player acknowledges its button.
  if(scene==Scene::Outcome&&code!=SDLK_TAB&&code!=SDLK_UP&&code!=SDLK_DOWN&&code!=SDLK_RETURN&&code!=SDLK_KP_ENTER&&code!=SDLK_F4&&code!=SDLK_F11&&code!=SDLK_F7&&code!=SDLK_F10&&!((mod&KMOD_GUI)&&(code==SDLK_f||code==SDLK_q)))return;
  if(scene==Scene::Menu){
-  if(menuView_==MenuView::ConfirmQuit||menuView_==MenuView::Quit){
+  if(menuView_==MenuView::ConfirmQuit){
    if(code==SDLK_ESCAPE){cancelQuit();return;}
    if(code!=SDLK_TAB&&code!=SDLK_UP&&code!=SDLK_DOWN&&code!=SDLK_RETURN&&code!=SDLK_KP_ENTER)return;
   }
-  if(menuView_==MenuView::Load&&code==SDLK_ESCAPE){closeMenuLoad();return;}
+  if(menuView_==MenuView::Save){
+   if(code==SDLK_ESCAPE)closeMenuLoad();
+   if((code==SDLK_RETURN||code==SDLK_KP_ENTER)&&saveComposition_.empty()){
+    if(tabletFrontEnd_)SDL_StopTextInput();
+    else saveNamed();
+   }
+   if(code==SDLK_BACKSPACE&&!saveName_.empty()&&saveComposition_.empty()){
+    auto end=saveName_.size()-1;
+    while(end>0&&(static_cast<unsigned char>(saveName_[end])&0xC0)==0x80)--end;
+    saveName_.erase(end);saveOverwrite_=false;
+   }
+   return;
+  }
+  if((menuView_==MenuView::Load||menuView_==MenuView::LoadMode)&&code==SDLK_ESCAPE){closeMenuLoad();return;}
   if(menuView_!=MenuView::Main&&code==SDLK_ESCAPE){menuView_=MenuView::Main;focus_=-1;return;}
-  if(menuView_==MenuView::Load&&focus_<0&&(code==SDLK_RETURN||code==SDLK_KP_ENTER)){if(menuSaveExists(menuSaveChoice_))load(menuSaveChoice_==1,false);return;}
-  if(menuView_==MenuView::Load&&(code==SDLK_s||code==SDLK_l||code==SDLK_o))return;
+  if(menuView_==MenuView::Load&&focus_<0&&(code==SDLK_RETURN||code==SDLK_KP_ENTER)){loadSelectedSave();return;}
+  if((menuView_==MenuView::Load||menuView_==MenuView::LoadMode)&&(code==SDLK_s||code==SDLK_l||code==SDLK_o))return;
   if(menuView_==MenuView::Main){
    if(code==SDLK_ESCAPE&&!sessionActive_)return;
    if(code==SDLK_n){openNewGame();return;}
+   if(code==SDLK_l&&!(mod&KMOD_SHIFT)){openMenuLoad();return;}
    if(code==SDLK_h){menuView_=MenuView::Scores;focus_=-1;return;}
    if(code==SDLK_c){menuView_=MenuView::Credits;focus_=-1;return;}
    if(code==SDLK_i){scene=Scene::Codex;focus_=-1;return;}
@@ -630,7 +648,16 @@ void Desktop::handleEvent(const SDL_Event&e){
  case SDL_QUIT:finishQuit();break;
  case SDL_RENDER_TARGETS_RESET:resetRenderTextures(false);break;
  case SDL_RENDER_DEVICE_RESET:resetRenderTextures(true);break;
- case SDL_KEYDOWN:if(!e.key.repeat)key(e.key.keysym.sym,SDL_Keymod(e.key.keysym.mod));break;
+ case SDL_TEXTINPUT:
+  if(scene==Scene::Menu&&menuView_==MenuView::Save)insertSaveText(e.text.text);
+  break;
+ case SDL_TEXTEDITING:
+  if(scene==Scene::Menu&&menuView_==MenuView::Save)saveComposition_=e.edit.text;
+  break;
+ case SDL_KEYDOWN:
+  if(!e.key.repeat||(scene==Scene::Menu&&menuView_==MenuView::Save&&e.key.keysym.sym==SDLK_BACKSPACE))
+   key(e.key.keysym.sym,SDL_Keymod(e.key.keysym.mod));
+  break;
  case SDL_WINDOWEVENT:
   if(e.window.event==SDL_WINDOWEVENT_LEAVE||e.window.event==SDL_WINDOWEVENT_HIDDEN)restoreSystemCursor();
   if(e.window.event==SDL_WINDOWEVENT_FOCUS_LOST||e.window.event==SDL_WINDOWEVENT_SIZE_CHANGED)cancelPointer();
@@ -727,7 +754,15 @@ void Desktop::frameStep(){SDL_Event event;while(running_&&SDL_PollEvent(&event))
 int Desktop::run(){
 #ifdef __IPHONEOS__
  SDL_SetEventFilter([](void*self,SDL_Event*event){if(event->type==SDL_APP_WILLENTERBACKGROUND||event->type==SDL_APP_DIDENTERFOREGROUND){static_cast<Desktop*>(self)->handleEvent(*event);return 0;}return 1;},this);
- if(SDL_iPhoneSetAnimationCallback(window_,1,[](void*self){auto*app=static_cast<Desktop*>(self);if(!app->running_){app->running_=true;app->scene=Scene::Menu;}app->frameStep();},this)!=0)throw std::runtime_error(SDL_GetError());
+ if(SDL_iPhoneSetAnimationCallback(window_,1,[](void*self){
+  auto*app=static_cast<Desktop*>(self);
+  app->frameStep();
+  if(app->running_)return;
+  // UIKit owns the run loop. Finish the game frame before normal process
+  // shutdown destroys Desktop and joins the save worker.
+  SDL_SetEventFilter(nullptr,nullptr);
+  std::exit(EXIT_SUCCESS);
+ },this)!=0)throw std::runtime_error(SDL_GetError());
 #else
  while(running_){auto start=SDL_GetTicks64();frameStep();auto flags=SDL_GetWindowFlags(window_);uint64_t budget=(flags&(SDL_WINDOW_MINIMIZED|SDL_WINDOW_HIDDEN))?100:!(flags&SDL_WINDOW_INPUT_FOCUS)?66:16;auto elapsed=SDL_GetTicks64()-start;if(elapsed<budget)SDL_Delay(Uint32(budget-elapsed));}
  flushAutosave();

@@ -36,7 +36,7 @@ void Game::selectTown(int id){
  if(activeTownId&&settlements.contains(activeTownId))settlements[activeTownId]=town;
  activeTownId=id;town=it->second;
 }
-bool Game::importScenario(const std::filesystem::path&path,std::string&error,int randomFaction,int startingHero,int difficulty){try{
+bool Game::importScenario(const std::filesystem::path&path,std::string&error,int randomFaction,int startingHero,int difficulty,ScenarioSetupInfo* setup){try{
  if(std::filesystem::file_size(path)>32*1024*1024)throw std::runtime_error("地图数据过大");
  std::ifstream stream(path);Json data;stream>>data;
  if(data.at("schema")!=1)throw std::runtime_error("地图格式不支持");
@@ -50,7 +50,20 @@ bool Game::importScenario(const std::filesystem::path&path,std::string&error,int
  g.scenarioRules={{"difficulty",difficulty},{"originalPlayer",player},{"additional",data["additionalInfo"]},{"timedEvents",data["timedEvents"]},{"spellNames",data["spellNames"]},{"sourceSha256",data["sourceSha256"]},{"defeated",Json::array()},{"grailExists",false}};
  for(int i=0;i<SpellCount;++i){int id=Spells[i].originalId;if(id>=0&&id<int(data["spellNames"].size()))g.bannedSpells[i]=data["additionalInfo"]["disabled_spells"].value(data["spellNames"][id].get<std::string>(),false);}
  std::array<int,8>alignments{};const char*factionKeys[]={"castle","rampart","tower","inferno","necropolis","dungeon","stronghold","fortress","conflux"};
- for(int owner=0;owner<8;++owner){std::vector<int>allowed;const auto&settings=data["players"][Players[owner]];for(int f=0;f<9;++f)if(!settings.contains("allowed_alignments")||settings["allowed_alignments"].value(factionKeys[f],true))allowed.push_back(f);if(allowed.empty())allowed.push_back(0);alignments[owner]=owner==player&&std::find(allowed.begin(),allowed.end(),randomFaction)!=allowed.end()?randomFaction:allowed[size_t(g.random()*allowed.size())];}
+ ScenarioSetupInfo setupInfo;
+ setupInfo.player=player;
+ for(int owner=0;owner<8;++owner){
+  const auto&settings=data["players"][Players[owner]];
+  std::vector<int> allowed;
+  for(int f=0;f<FactionCount;++f)if(!settings.contains("allowed_alignments")||settings["allowed_alignments"].value(factionKeys[f],true))allowed.push_back(f);
+  if(allowed.empty())allowed.push_back(0);
+  alignments[owner]=owner==player&&std::find(allowed.begin(),allowed.end(),randomFaction)!=allowed.end()?randomFaction:allowed[size_t(g.random()*allowed.size())];
+  if(setup){
+   setupInfo.humanSlots[owner]=settings.value("can_be_human",0)!=0;
+   setupInfo.activeSlots[owner]=setupInfo.humanSlots[owner]||settings.value("can_be_computer",0)!=0;
+   if(owner==player)for(int f:allowed)setupInfo.allowedFactions[f]=true;
+  }
+ }
  g.scenarioRules["playerAlignments"]=alignments;
  const auto&templates=data.at("templates");int chosenHero=-1;Json heroProperties;int id=0;
  for(const auto&source:data["objects"]){
@@ -68,6 +81,7 @@ bool Game::importScenario(const std::filesystem::path&path,std::string&error,int
   Object o;o.ground=t.value("is_ground",0)!=0;o.id=id;o.pos=visit;o.anchor=anchor;o.level=level;o.sprite=asset;o.sourceClass=cls;o.sourceSubtype=sub;o.properties=p;o.name=p.value("name",objectName(cls));o.owner=originalOwner<0?-1:originalOwner==player?0:originalOwner<player?originalOwner+1:originalOwner;o.type=ObjectType::Site;
   if(cls==98||cls==77){
    o.type=ObjectType::Town;Town town;int affinity=p.value("alignment",255);town.faction=cls!=77?std::clamp(sub,0,8):affinity>=0&&affinity<8?alignments[affinity]:originalOwner>=0&&originalOwner<8?alignments[originalOwner]:int(g.random()*9);town.objectId=id;town.level=level;town.pos=visit;townBuildings(town,p);if(p.contains("garrison"))town.garrison=army(p["garrison"]);o.army=town.garrison;
+   if(setup&&cls==77&&(affinity==player||((affinity<0||affinity>=8)&&originalOwner==player)))setupInfo.hasVariableTown=true;
    for(int tier=0;tier<7;++tier)if(town.built[Guardhouse+tier]||town.built[UpGuardhouse+tier])town.pool[tier]=Units[town.faction*14+tier*2].growth*(town.built[Castle]?2:1);
    g.settlements[id]=town;if(cls==77){Object image=o;image.sprite.clear();image.owner=0;g.town=town;o.sprite=g.mapObjectAsset(image);}
   }else if(cls==53||cls==220){o.type=ObjectType::Mine;o.resource=ResourcesByOriginal[std::clamp(sub,0,6)];o.name=ResourceNames[o.resource]+"矿";}
@@ -126,6 +140,8 @@ bool Game::importScenario(const std::filesystem::path&path,std::string&error,int
  g.locationNewDay();
  for(auto&[id,t]:g.settlements){auto*owner=g.objectById(id);if(!owner||owner->owner<0)continue;for(int tier=0;tier<7;++tier)if(t.built[Guardhouse+tier])t.pool[tier]+=g.externalDwellingGrowth(t.faction,tier,owner->owner);if(id==g.activeTownId)g.town=t;}
  g.importedNewDay();
- if(!g.validate())throw std::runtime_error("地图开局数据校验失败");*this=std::move(g);return true;
+ if(!g.validate())throw std::runtime_error("地图开局数据校验失败");
+ if(setup)*setup=setupInfo;
+ *this=std::move(g);return true;
  }catch(const std::exception&e){error=e.what();return false;}}
 }

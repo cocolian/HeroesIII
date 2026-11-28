@@ -1,6 +1,8 @@
 #include "h3/renderer.hpp"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <ctime>
 #include <fstream>
 
 namespace h3 {
@@ -14,6 +16,21 @@ constexpr MenuItem Items[]={
  {"mmenucr.def",{557,346,173,110},42},
  {"mmenuqt.def",{587,459,114,102},29},
 };
+constexpr int SavesPerPage=6;
+bool safeSaveName(const std::string& name){
+ return name.size()<=90&&name.find_first_not_of(' ')!=std::string::npos&&name!="."&&name!=".."&&
+        std::none_of(name.begin(),name.end(),[](unsigned char c){return c<32||c==127||c=='/'||c=='\\'||c==':';});
+}
+std::string saveDate(std::filesystem::file_time_type modified){
+ if(modified==std::filesystem::file_time_type::min())return {};
+ using namespace std::chrono;
+ const auto systemTime=time_point_cast<system_clock::duration>(modified-std::filesystem::file_time_type::clock::now()+system_clock::now());
+ const auto seconds=system_clock::to_time_t(systemTime);
+ std::tm local{};
+ char date[32]{};
+ if(localtime_r(&seconds,&local))std::strftime(date,sizeof(date),"%Y-%m-%d %H:%M",&local);
+ return date;
+}
 }
 std::string Desktop::frontEndPath(const std::string& filename)const{
  // A personal device build may bundle a few licensed images locally. The
@@ -85,47 +102,152 @@ void Desktop::menuButton(SDL_Rect bounds,const std::string&name,std::function<vo
  const std::map<std::string,std::string> hints={{"mmenung.def","新游戏：选择阵营并开始新的练习地图（N）"},{"mmenulg.def","读取已保存的游戏（L）"},{"mmenuhs.def","查看本局练习图通关成绩（H）"},{"mmenucr.def","查看制作与素材来源说明（C）"},{"mmenuqt.def","退出游戏（Q）"}};
  buttons_.push_back({bounds,std::move(action),true,[this,name,bounds](Point p){return menuButtonContains(name,bounds,p);},hints.at(name)});
 }
-bool Desktop::menuSaveExists(int slot)const{
- std::error_code error;
- return std::filesystem::is_regular_file(saveDir_/(slot==0?"manual.json":"autosave.json"),error);
-}
 void Desktop::openMenuLoad(){
- if(scene==Scene::Menu&&menuView_==MenuView::Load)return;
+ if(scene==Scene::Menu&&(menuView_==MenuView::Load||menuView_==MenuView::LoadMode))return;
+ const bool fromMain=scene==Scene::Menu&&menuView_==MenuView::Main;
  menuLoadReturn_=scene;
  marching_=false;
  cancelPointer();
  flushAutosave();
  scene=Scene::Menu;
+ if(fromMain&&tabletFrontEnd_){menuView_=MenuView::LoadMode;focus_=-1;toastUntil_=0;return;}
+ openSaveList();
+}
+void Desktop::openSaveList(bool fromMode){
+ saveEntries_.clear();
+ auto addSave=[this](const std::filesystem::path& path,std::string title){
+  std::error_code error;
+  if(std::filesystem::symlink_status(path,error).type()!=std::filesystem::file_type::regular)return;
+  auto modified=std::filesystem::last_write_time(path,error);
+  saveEntries_.push_back({path,std::move(title),modified});
+ };
+ addSave(saveDir_/"manual.json","快速存档");
+ addSave(saveDir_/"autosave.json","自动存档");
+ auto namedBegin=int(saveEntries_.size());
+ std::error_code error;
+ for(auto at=std::filesystem::directory_iterator(saveDir_/"named",error);!error&&at!=std::filesystem::directory_iterator{};at.increment(error)){
+  auto title=at->path().stem().string();
+  if(at->path().extension()==".json"&&safeSaveName(title))addSave(at->path(),std::move(title));
+ }
+ std::sort(saveEntries_.begin()+namedBegin,saveEntries_.end(),[](const SaveEntry& a,const SaveEntry& b){
+  if(a.modified!=b.modified)return a.modified>b.modified;
+  return a.title<b.title;
+ });
+ loadFromMode_=fromMode;
  menuView_=MenuView::Load;
- menuSaveChoice_=menuSaveExists(0)?0:1;
+ menuSaveChoice_=saveEntries_.empty()?-1:0;
+ menuSavePage_=0;
  focus_=-1;
  toastUntil_=0;
 }
 void Desktop::closeMenuLoad(){
+ if(menuView_==MenuView::Save){SDL_StopTextInput();saveComposition_.clear();}
  scene=menuLoadReturn_;
- menuView_=MenuView::Main;
+ menuView_=menuView_==MenuView::Load&&loadFromMode_?MenuView::LoadMode:MenuView::Main;
  focus_=-1;
  toastUntil_=0;
 }
+void Desktop::loadSelectedSave(){
+ if(menuSaveChoice_<0||menuSaveChoice_>=int(saveEntries_.size()))return;
+ const auto& entry=saveEntries_[menuSaveChoice_];
+ loadSave(entry.path,entry.title);
+}
 void Desktop::menuLoad(){
  constexpr SDL_Color Gold{236,213,130,255},Muted{175,166,150,255};
- if(!frontEndImage("loadgame",{114,312,300,48}))centerText("读取游戏",{114,312,300,48},26,Gold);
- if(!frontEndImage("gselpop1",{405,7,370,585}))panel({405,7,370,585});
- centerText("读取游戏 · 本地存档",{427,27,326,30},19,Gold);
- for(int slot=0;slot<2;++slot){
-  const SDL_Rect row{427,127+slot*58,326,48};
-  bool available=menuSaveExists(slot);
-  button(row,slot==0?"手动存档":"自动存档",[this,slot]{menuSaveChoice_=slot;},available,
-         false,available?"选择存档后点击读取；不覆盖另一个存档":"该栏位还没有存档");
-  if(menuSaveChoice_==slot&&available)outline(row,Gold);
+ panel({68,68,691,480});
+ text("读取进度",94,92,23,Gold);
+ box({94,145,274,317},{30,24,21,235});
+ if(menuSaveChoice_>=0){
+  const auto& entry=saveEntries_[menuSaveChoice_];
+  text(entry.title,111,169,18,Gold,238);
+  text(saveDate(entry.modified),111,255,14,Muted);
  }
- centerText("先选存档，再点击读取。",{427,295,326,27},13,Muted);
+ const int first=menuSavePage_*SavesPerPage;
+ const int limit=std::min(int(saveEntries_.size()),first+SavesPerPage);
+ for(int slot=first;slot<limit;++slot){
+  const SDL_Rect row{393,126+(slot-first)*53,340,47};
+  const auto& entry=saveEntries_[slot];
+  box(row,menuSaveChoice_==slot?SDL_Color{97,65,36,255}:SDL_Color{47,38,30,255});
+  outline(row,menuSaveChoice_==slot?Gold:Muted);
+  const SDL_Rect rowText{row.x+11,row.y+4,row.w-22,row.h-8};
+  SDL_RenderSetClipRect(renderer_,&rowText);
+  text(entry.title,row.x+12,row.y+7,13,Gold);
+  text(saveDate(entry.modified),row.x+12,row.y+24,10,Muted);
+  SDL_RenderSetClipRect(renderer_,nullptr);
+  button(row,"",[this,slot]{menuSaveChoice_=slot;},true,true,entry.title);
+ }
+ if(saveEntries_.empty())centerText("暂无本地存档",{393,126,340,290},17,Muted);
+ const int pages=(int(saveEntries_.size())+SavesPerPage-1)/SavesPerPage;
+ if(pages>1){
+  button({416,453,70,32},"上一页",[this]{--menuSavePage_;},menuSavePage_>0);
+  centerText(std::to_string(menuSavePage_+1)+" / "+std::to_string(pages),{492,453,137,32},13,Gold);
+  button({636,453,70,32},"下一页",[this]{++menuSavePage_;},menuSavePage_+1<pages);
+ }
  originalButton({453,514,64,32},"icancel.def",0,[this]{closeMenuLoad();},true,-1,"取消读档，返回上一界面（Esc）");
- originalButton({653,514,64,32},"iokay.def",0,[this]{load(menuSaveChoice_==1,false);},
-                menuSaveExists(menuSaveChoice_),-1,"读取选中的存档（Enter）");
+ originalButton({653,514,64,32},"iokay.def",0,[this]{loadSelectedSave();},menuSaveChoice_>=0,-1,"读取选中的存档（Enter）");
+}
+void Desktop::openMenuSave(){
+ if(!sessionActive_){say("请先开始或读入一局游戏。");return;}
+ menuLoadReturn_=scene;
+ marching_=false;
+ cancelPointer();
+ scene=Scene::Menu;
+ menuView_=MenuView::Save;
+ saveName_="";
+ saveComposition_.clear();
+ saveOverwrite_=false;
+ focus_=-1;
+ toastUntil_=0;
+}
+void Desktop::insertSaveText(const std::string& characters){
+ auto next=saveName_+characters;
+ if(safeSaveName(next)){saveName_=std::move(next);saveOverwrite_=false;}
+ saveComposition_.clear();
+}
+void Desktop::saveNamed(){
+ if(!safeSaveName(saveName_)){say("请填写有效的存档名称。");return;}
+ const auto path=saveDir_/"named"/(saveName_+".json");
+ std::error_code error;
+ const auto type=std::filesystem::symlink_status(path,error).type();
+ if(type==std::filesystem::file_type::regular&&!saveOverwrite_){
+  SDL_StopTextInput();
+  saveOverwrite_=true;
+  return;
+ }
+ if(type!=std::filesystem::file_type::not_found&&type!=std::filesystem::file_type::regular){say("无法写入此存档。");return;}
+ std::string problem;
+ if(!game.save(path,problem)){say("保存失败："+problem);return;}
+ closeMenuLoad();
+ say("已保存「"+saveName_+"」。");
+}
+void Desktop::menuSave(){
+ const SDL_Rect field{204,134,315,42};
+ panel({178,53,444,220});
+ text("保存进度",204,77,22);
+ text("存档名称",204,113,13);
+ box(field,{38,29,24,255});
+ outline(field,{191,148,80,255});
+ const auto fieldText=saveName_+saveComposition_;
+ const auto inputHint=fieldText.empty()?"点按输入名称":fieldText;
+ SDL_RenderSetClipRect(renderer_,&field);
+ text(inputHint,field.x+10,field.y+12,13);
+ SDL_RenderSetClipRect(renderer_,nullptr);
+ button(field,"",[this]{saveOverwrite_=false;SDL_StartTextInput();},true,true,"编辑存档名称");
+ button({527,134,69,42},"清空",[this]{saveName_.clear();saveComposition_.clear();saveOverwrite_=false;SDL_StartTextInput();});
+ if(saveOverwrite_)text("已有同名存档。再次确认会覆盖它。",204,187,13);
+ button({204,215,122,38},"取消",[this]{closeMenuLoad();});
+ button({445,215,151,38},saveOverwrite_?"确认覆盖":"保存",[this]{saveNamed();},safeSaveName(saveName_));
 }
 void Desktop::menu(){
  frontEndBackdrop("gamselbk");
+ if(menuView_==MenuView::LoadMode){
+  panel({188,176,424,248});
+  centerText("读取进度",{214,193,372,42},24);
+  button({234,258,332,54},"单人存档",[this]{openSaveList(true);});
+  button({294,350,212,39},"返回主菜单",[this]{closeMenuLoad();});
+  return;
+ }
+ if(menuView_==MenuView::Save){menuSave();return;}
  if(menuView_==MenuView::NewGame){
   panel({188,176,424,248});
   centerText("新游戏",{214,193,372,42},24);
@@ -138,17 +260,10 @@ void Desktop::menu(){
  }
  if(menuView_==MenuView::ConfirmQuit){
   panel({172,210,456,188});
-  centerText("结束游戏？",{194,223,412,40},24);
-  centerText(sessionActive_?"当前进度将写入自动存档。":"确认结束游戏。",{194,274,412,30},15);
+  centerText("退出游戏？",{194,223,412,40},24);
+  centerText("当前进度将写入自动存档。",{194,274,412,30},15);
   button({218,329,152,40},"取消",[this]{cancelQuit();});
-  button({430,329,152,40},sessionActive_?"保存并退出":"确认退出",[this]{finishQuit();});
-  return;
- }
- if(menuView_==MenuView::Quit){
-  panel({156,228,488,191});
-  centerText(quitSaved_?"进度已保存，本局已结束":"游戏已结束",{178,242,444,46},23);
-  centerText("从屏幕底边上滑可回到 iPad 主屏幕。",{176,302,448,34},15);
-  button({313,357,174,39},"返回主菜单",[this]{cancelQuit();});
+  button({430,329,152,40},"保存并退出",[this]{finishQuit();});
   return;
  }
  if(menuView_==MenuView::Load){menuLoad();return;}
@@ -172,8 +287,8 @@ void Desktop::menu(){
  menuButton(Items[4].rect,Items[4].asset,[this]{requestQuit();});
 }
 void Desktop::requestQuit(){
- if(!tabletFrontEnd_){finishQuit();return;}
- if(scene==Scene::Menu&&(menuView_==MenuView::ConfirmQuit||menuView_==MenuView::Quit))return;
+ if(!tabletFrontEnd_||!sessionActive_){finishQuit();return;}
+ if(scene==Scene::Menu&&menuView_==MenuView::ConfirmQuit)return;
  marching_=false;cancelPointer();
  quitReturn_=scene;quitReturnMenu_=menuView_;
  scene=Scene::Menu;menuView_=MenuView::ConfirmQuit;focus_=-1;
@@ -191,23 +306,12 @@ void Desktop::finishQuit(){
  }
  if(autosave_)autosave_->takeError();
  autosaveDirty_=false;
- quitSaved_=sessionActive_;sessionActive_=false;
+ sessionActive_=false;
  route_.clear();destination_.reset();autoCombat_=false;battleMotion_.clear();
- if(!tabletFrontEnd_){running_=false;return;}
-#ifdef __IPHONEOS__
- SDL_SetHint(SDL_HINT_IOS_HIDE_HOME_INDICATOR,"0");
-#endif
- scene=Scene::Menu;menuView_=MenuView::Quit;focus_=-1;
+ running_=false;
 }
 void Desktop::cancelQuit(){
- if(menuView_==MenuView::ConfirmQuit){
-  scene=quitReturn_;menuView_=quitReturnMenu_;focus_=-1;toastUntil_=0;
-  return;
- }
-#ifdef __IPHONEOS__
- SDL_SetHint(SDL_HINT_IOS_HIDE_HOME_INDICATOR,"2");
-#endif
- menuView_=MenuView::Main;focus_=-1;toastUntil_=0;
+ scene=quitReturn_;menuView_=quitReturnMenu_;focus_=-1;toastUntil_=0;
 }
 void Desktop::openNewGame(){
  mapsFromMenu_=mapsAdvanced_=false;
@@ -276,6 +380,14 @@ void Desktop::menuRenderTests(const std::filesystem::path&directory){
  key(SDLK_ESCAPE,KMOD_NONE);
  check(scene==Scene::Menu&&menuView_==MenuView::NewGame&&!mapsFromMenu_,"iPad map list could not return to the mode chooser");
  key(SDLK_ESCAPE,KMOD_NONE);check(menuView_==MenuView::Main,"iPad mode chooser could not return to the main menu");
+ render();click({640,191},false);
+ check(menuView_==MenuView::LoadMode,"iPad main-menu load skipped the mode chooser");
+ render();click({400,280},false);
+ check(menuView_==MenuView::Load,"iPad single-player load did not show the local saves");
+ key(SDLK_ESCAPE,KMOD_NONE);
+ check(menuView_==MenuView::LoadMode,"iPad load selector did not return to the mode chooser");
+ key(SDLK_ESCAPE,KMOD_NONE);
+ check(menuView_==MenuView::Main,"iPad load mode did not return to the main menu");
  {
   Game previousSave;
   check(previousSave.load(saveDir_/"autosave.json",error),"Quit fixture could not load the existing autosave");
@@ -286,6 +398,10 @@ void Desktop::menuRenderTests(const std::filesystem::path&directory){
   Game preserved;
   check(preserved.load(saveDir_/"autosave.json",error)&&preserved.toJson()==previousSave.toJson(),
         "Backgrounding the cold menu overwrote an existing autosave");
+  render();click({640,510},false);
+  check(!running_&&!sessionActive_&&preserved.load(saveDir_/"autosave.json",error)&&preserved.toJson()==previousSave.toJson(),
+        "Cold iPad Quit did not exit directly or overwrote the previous session");
+  running_=true;
   sessionActive_=true;scene=Scene::Adventure;openOptions();render();
   click({455,490},false);
   check(running_&&menuView_==MenuView::ConfirmQuit&&game.toJson()==latest,
@@ -299,14 +415,17 @@ void Desktop::menuRenderTests(const std::filesystem::path&directory){
   check(running_&&sessionActive_&&menuView_==MenuView::ConfirmQuit&&!toast_.empty(),
         "A failed autosave ended the iPad session");
   render();click({500,350},false);
-  check(running_&&!sessionActive_&&quitSaved_&&menuView_==MenuView::Quit&&game.toJson()==latest,
-        "Confirmed iPad Quit failed to finish the saved session");
+  check(!running_&&!sessionActive_&&game.toJson()==latest,
+        "Confirmed iPad Quit failed to stop the game loop");
   check(preserved.load(saveDir_/"autosave.json",error)&&preserved.toJson()==latest,
         "Confirmed iPad Quit did not save the current state");
-  shot("menu-ipad-quit");key(SDLK_ESCAPE,KMOD_NONE);
-  check(menuView_==MenuView::Main,"iPad exit screen could not return to the menu");
-  key(SDLK_ESCAPE,KMOD_NONE);
-  check(scene==Scene::Menu,"A closed session resumed from the menu");
+  running_=true;sessionActive_=true;game=Game::create();game.startBattle(15);
+  check(game.battle.has_value(),"Quit fixture could not create a battle");
+  const auto battleSave=game.toJson();
+  scene=Scene::Battle;openOptions();render();click({455,490},false);render();click({500,350},false);
+  check(!running_&&!sessionActive_&&preserved.load(saveDir_/"autosave.json",error)&&preserved.toJson()==battleSave,
+        "Confirmed iPad Quit did not preserve the active battle");
+  running_=true;
  }
  tabletFrontEnd_=tablet;mapsAdvanced_=false;
  std::ofstream(directory/"menu-audit.json")<<nlohmann::json{{"entries",{"New Game","Load Game","High Score","Credits","Quit"}},{"originalDEFAssets",true},{"localization","original English demo sprites"},{"normalHoverPressedStates",true},{"nativePressRelease",true},{"transparentCornersExcluded",true},{"dragOffCancels",true},{"loadRestoresProgress",true},{"highScoreAndCreditsCorrectDestinations",true},{"scoresScope","Current practice-run result only; original persistent rankings/scoring remain incomplete"},{"originalCanvasSizes",true},{"retinaScreenshot",{2560,1920}},{"wideWindowPoints",{1512,982}},{"gameStateAndRngUnchanged",true}}.dump(2)<<'\n';

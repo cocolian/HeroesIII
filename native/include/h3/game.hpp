@@ -84,6 +84,12 @@ struct TradeRate {int give=0,receive=0;bool operator==(const TradeRate&)const=de
 enum class GameEventType {HeroMove,Visit,NewDay,Build,Recruit,Upgrade,Level,CombatStart,CombatMove,CombatAttack,CombatHit,CombatDeath,SpellCast,CombatEnd,CombatMorale,CombatLuck,CombatSpellEffect,CombatCreatureEffect,SiegeHit};
 struct GameEvent {GameEventType type;int unit=-1,detail=0;Point pos{};int stackId=-1,targetId=-1;std::vector<Point> path{};std::optional<CombatStack> state{};bool scheduled=false;};
 std::optional<TradeRate> marketRate(int sold,int bought,int marketplaces);
+struct ScenarioSetupInfo {
+ int player=0;
+ std::array<bool,8> humanSlots{},activeSlots{};
+ std::array<bool,FactionCount> allowedFactions{};
+ bool hasVariableTown=false;
+};
 class Game {
 public:
  int day=1;uint32_t seed=1999,randomState=1999;Resources resources{10000,20,20,5,5,5,5};Hero hero;Town town;std::array<bool,SpellCount> bannedSpells{};
@@ -95,7 +101,7 @@ public:
  std::vector<Tile> tiles=std::vector<Tile>(MapW*MapH);std::vector<Object> objects;std::optional<Battle> battle;std::optional<BattleReport> report;int result=0;std::vector<std::string> log;
  Point grailPos{6,22};bool grailFound=false;
  static Game create(uint32_t seed=1999,int faction=0);
- bool importScenario(const std::filesystem::path&,std::string&,int randomFaction=0,int startingHero=-1,int difficulty=-1);bool imported()const{return !scenarioId.empty();}bool hasTown()const;void selectTown(int);void checkScenarioVictory();std::optional<std::string> importedVisit(int,bool confirmedPandora=false);void triggerMapEvents();void importedNewDay();void runScenarioEvents();bool questReady(const Object&)const;
+ bool importScenario(const std::filesystem::path&,std::string&,int randomFaction=0,int startingHero=-1,int difficulty=-1,ScenarioSetupInfo* setup=nullptr);bool imported()const{return !scenarioId.empty();}bool hasTown()const;void selectTown(int);void checkScenarioVictory();std::optional<std::string> importedVisit(int,bool confirmedPandora=false);void triggerMapEvents();void importedNewDay();void runScenarioEvents();bool questReady(const Object&)const;
  int grailBonus(int owner,int faction)const;int currentOwner()const{return actingOwner;}void storeHero();bool selectHero(int);std::vector<int> ownedHeroes()const;int armyLeader()const;std::string recruitHero();std::string buyBoat(int shipyard=0);bool coastalTown()const;std::string transferHeroArmy(int,int,int,int);void syncHeroObjects();void resetMapHeroes();void startingArmy(Hero&);void computerTurns();void mapNewDay();void manageKingdom(bool recruitMore=false);std::vector<Step> adventurePlan(int*targetId=nullptr);static double armyPower(const Army&);void recordStory(const std::string&,const std::string&);
  double random();void message(const std::string&);
  void emit(GameEvent);std::vector<GameEvent> takeEvents();

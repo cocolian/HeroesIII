@@ -289,8 +289,8 @@ void Desktop::adventure(){
  SDL_RenderSetClipRect(renderer_,&status);
  text(!rollover.empty()?rollover:toastUntil_>SDL_GetTicks64()?toast_:game.log.empty()?"冒险地图":game.log.back(),14,sizeCanvas.y-43,10,GoldColor,status.w-10);
  SDL_RenderSetClipRect(renderer_,nullptr);
- button({saveX,sizeCanvas.y-47,69,24},"存档",[this]{saveManually();},sessionActive_,false,"将当前进度写入手动存档（S）");
- button({saveX+75,sizeCanvas.y-47,69,24},"读档",[this]{openMenuLoad();},true,false,"打开存档列表，选择手动存档或自动存档");
+ button({saveX,sizeCanvas.y-47,69,24},"快存",[this]{saveManually();},sessionActive_,false,"将当前进度写入快速存档（S）");
+ button({saveX+75,sizeCanvas.y-47,69,24},"读档",[this]{openMenuLoad();},true,false,"打开本地存档列表");
  resourceBar(sizeCanvas.y-22,sizeCanvas.x-200);
  if(!originalImage("aresbar.pcx",{606+dx,sizeCanvas.y-22,189,19},SDL_Rect{595,0,199,22}))box({606+dx,sizeCanvas.y-22,189,19},{132,18,12,255});
  text("第 "+std::to_string((game.day-1)/28+1)+" 月  第 "+std::to_string((game.day-1)%28/7+1)+" 周  第 "+std::to_string((game.day-1)%7+1)+" 日",613+dx,sizeCanvas.y-20,10);

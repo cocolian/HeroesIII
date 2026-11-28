@@ -55,9 +55,8 @@ void Desktop::options(){
   for(int level=0;level<10;level++)buttons_.push_back({{track.x+level*19,track.y,19,36},[this,kind,level]{(kind?settings_.effects:settings_.music)=level;applyOptions();if(kind&&audio_)audio_->effect("button.wav");},true,{},std::string(kind?"音效音量：":"音乐音量：")+std::to_string(level)+" / 9；拖动滑块调节，F10 静音"});
  }
  if(toastUntil_>SDL_GetTicks64())text(toast_,X+248,Y+258,11,GoldColor,210);
- buttons_.push_back({{X+246,Y+298,99,48},[this]{openMenuLoad();},true,{},"打开存档列表，选择手动存档或自动存档"});
- if(!sessionActive_)box({X+357,Y+298,99,48},{0,0,0,115});
- buttons_.push_back({{X+357,Y+298,99,48},[this]{saveManually();},sessionActive_,{},"将当前进度写入手动存档（S）"});
+ button({X+246,Y+298,99,48},"载入进度",[this]{openMenuLoad();},true,false,"打开本地存档列表");
+ button({X+357,Y+298,99,48},"保存进度",[this]{openMenuSave();},sessionActive_,false,"为当前进度命名并保存");
  box({X+246,Y+357,99,47},{0,0,0,115});buttons_.push_back({{X+246,Y+357,99,47},[]{},false,{},"重新开始场景：当前版本尚未实现"});
  buttons_.push_back({{X+357,Y+357,99,47},[this]{scene=Scene::Menu;focus_=-1;},true,{},"返回主菜单；可用 Esc 继续当前游戏"});
  buttons_.push_back({{X+246,Y+415,99,47},[this]{requestQuit();},true,{},"退出游戏（Q）"});
@@ -71,15 +70,35 @@ void Desktop::optionsRenderTests(const std::filesystem::path&directory){
  const bool previousSession=sessionActive_;
  sessionActive_=true;
  render();click({X+400,Y+322},false);
+ check(scene==Scene::Menu&&menuView_==MenuView::Save,"Options did not open the named save dialog");
+ shot("options-save-name");
+ auto input=[this](const char* text){SDL_Event e{};e.type=SDL_TEXTINPUT;SDL_strlcpy(e.text.text,text,sizeof(e.text.text));handleEvent(e);};
+ input("../reject");
+ check(saveName_.empty(),"A save name escaped the named save directory");
+ input("第一次纪录");key(SDLK_BACKSPACE,KMOD_NONE);input("录");
+ render();click({520,234},false);
  std::string saveError;
- Game manual;
- check(manual.load(saveDir_/"manual.json",saveError)&&manual.toJson()==before,"Options did not save the current session");
+ Game manual,named;
+ auto namedPath=saveDir_/"named/第一次纪录.json";
+ check(scene==Scene::Options&&named.load(namedPath,saveError)&&named.toJson()==before,"Options did not save the named session");
+ const bool tablet=tabletFrontEnd_;tabletFrontEnd_=true;
+ render();click({X+400,Y+322},false);render();click({300,157},false);
+ input("取消的存档");key(SDLK_RETURN,KMOD_NONE);
+ check(menuView_==MenuView::Save&&!std::filesystem::exists(saveDir_/"named/取消的存档.json"),
+       "Tablet keyboard Return committed a save instead of finishing text entry");
+ key(SDLK_ESCAPE,KMOD_NONE);tabletFrontEnd_=tablet;
+ check(scene==Scene::Options&&game.toJson()==before,"Cancel named save did not restore Options");
  game.resources[Gold]+=17;
  const auto changed=game.toJson();
  render();click({X+290,Y+322},false);
  check(scene==Scene::Menu&&menuView_==MenuView::Load&&game.toJson()==changed,"Options load did not present a choice before reading");
  render();click({486,529},false);
  check(scene==Scene::Options&&game.toJson()==changed,"Cancel from the load selector did not return to Options");
+ render();click({X+400,Y+322},false);input("第一次纪录");render();click({520,234},false);
+ check(menuView_==MenuView::Save&&saveOverwrite_&&named.load(namedPath,saveError)&&named.toJson()==before,
+       "Existing named save was replaced without confirmation");
+ key(SDLK_ESCAPE,KMOD_NONE);
+ check(scene==Scene::Options,"Cancel overwrite did not return to Options");
  key(SDLK_ESCAPE,KMOD_NONE);
  const auto mapViewport=adventureMapRect();
  const int centerY=canvasLogicalSize().y-35;
@@ -92,6 +111,12 @@ void Desktop::optionsRenderTests(const std::filesystem::path&directory){
  check(scene==Scene::Adventure&&game.resources[Gold]==manual.resources[Gold]+1,"Escape from the load selector changed Adventure state");
  render();click({mapViewport.x+mapViewport.w-37,centerY},false);render();key(SDLK_RETURN,KMOD_NONE);
  check(scene==Scene::Adventure&&game.toJson()==changed,"Adventure Load did not restore the selected manual save");
+ render();click({mapViewport.x+mapViewport.w-37,centerY},false);render();
+ auto namedEntry=std::find_if(saveEntries_.begin(),saveEntries_.end(),[&](const auto& entry){return entry.path==namedPath;});
+ check(namedEntry!=saveEntries_.end(),"Named save was missing from the load selector");
+ click({465,147+int(namedEntry-saveEntries_.begin())*53},false);
+ key(SDLK_RETURN,KMOD_NONE);
+ check(scene==Scene::Adventure&&game.toJson()==before,"Load selector did not restore the named save");
  game=Game::create();sessionActive_=false;scene=Scene::Menu;key(SDLK_s,KMOD_NONE);
  check(manual.load(saveDir_/"manual.json",saveError)&&manual.toJson()==changed,"A cold menu overwrote the existing manual save");
  sessionActive_=previousSession;scene=Scene::Adventure;openOptions();toastUntil_=0;render();

@@ -57,13 +57,19 @@ private:
  struct ArtMesh {std::string file;std::vector<SDL_Vertex> vertices;std::vector<int> indices;};std::unordered_map<std::string,std::vector<ArtMesh>> redrawnMeshes_;
  uint64_t animationTime_=0;std::optional<uint64_t> fixedAnimationTime_;bool autoCombat_=false;BattleMotion battleMotion_;
  std::unique_ptr<AudioEngine> audio_;ClientSettings settings_;Scene optionsReturn_=Scene::Menu;int optionsDragging_=-1;uint64_t scrollTick_=0;std::optional<Point> nativePointer_;
- enum class MenuView {Main,NewGame,Scores,Credits,Load,ConfirmQuit,Quit};MenuView menuView_=MenuView::Main;
- bool sessionActive_=false,quitSaved_=false;
+ enum class MenuView {Main,NewGame,Scores,Credits,LoadMode,Load,Save,ConfirmQuit};MenuView menuView_=MenuView::Main;
+ bool sessionActive_=false;
  Scene quitReturn_=Scene::Menu;
  MenuView quitReturnMenu_=MenuView::Main;
- int menuSaveChoice_=0;
+ struct SaveEntry {std::filesystem::path path;std::string title;std::filesystem::file_time_type modified;};
+ std::vector<SaveEntry> saveEntries_;
+ int menuSaveChoice_=-1,menuSavePage_=0;
  Scene menuLoadReturn_=Scene::Menu;
- bool menuSaveExists(int slot)const;void menuLoad();void openMenuLoad();void closeMenuLoad();void saveManually();
+ bool loadFromMode_=false,saveOverwrite_=false;
+ std::string saveName_,saveComposition_;
+ void menuLoad();void openMenuLoad();void openSaveList(bool fromMode=false);void closeMenuLoad();void loadSelectedSave();
+ void menuSave();void openMenuSave();void saveNamed();void insertSaveText(const std::string&);void saveManually();
+ void loadSave(const std::filesystem::path&,const std::string&);
  int treasureSelection_=-1;
  int loadingSteps_=0;void loading();void showLoading(int completed);
  bool frontEndImage(const std::string& filename,SDL_Rect rectangle);
@@ -72,7 +78,12 @@ private:
  void requestQuit();void finishQuit();void cancelQuit();void openNewGame();
  bool tabletFrontEnd_=false,mapsFromMenu_=false,mapsAdvanced_=false;
  nlohmann::json mapLibrary_;bool scenarioVideoPreset_=false;int selectedMap_=0,mapPage_=0,mapLevel_=0,scenarioHero_=-1,scenarioDifficulty_=1;
- struct ScenarioOpening { Hero hero; int generatedFaction=-1; };
+ struct ScenarioOpening {
+  Hero hero;
+  int generatedFaction=-1,townFaction=-1;
+  ScenarioSetupInfo setup;
+  std::string victory,loss;
+ };
  std::optional<ScenarioOpening> openingPreview_;
  int openingPreviewMap_=-1,openingPreviewFaction_=-1;
  int visitPage_=0;std::string visitMessage_;
