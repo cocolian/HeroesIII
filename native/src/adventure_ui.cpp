@@ -62,6 +62,8 @@ void Desktop::resetRenderTextures(bool all){
  if(frontFrame_.texture)SDL_DestroyTexture(frontFrame_.texture);frontFrame_={};
  clearMenuContext();
  resetBattleTextures();clearOptionsBackdrop();
+ if(mapSearchBackdrop_.texture)SDL_DestroyTexture(mapSearchBackdrop_.texture);
+ mapSearchBackdrop_={};
  frontComposited_=false;frontBackdropDrawn_=false;
  if(all){
   if(minimapTerrain_.texture)SDL_DestroyTexture(minimapTerrain_.texture);
@@ -285,6 +287,11 @@ void Desktop::drawAdventureMinimap(int sidebarX,SDL_Rect viewport,const std::arr
   box(minimapTileBounds(mini,game.mapWidth,game.mapHeight,game.hero.pos),ownerColor(0));
 }
 
+bool Desktop::adventureDawnVisible()const{
+ return tabletFrontEnd_&&scene==Scene::Adventure&&adventureDawnDay_==game.day&&
+        animationTime_>=adventureDawnStarted_&&animationTime_-adventureDawnStarted_<AdventureDawnDuration;
+}
+
 void Desktop::adventure(){
  auto camera=mapCamera();camX_=camera[0];camY_=camera[1];
  auto sizeCanvas=canvasLogicalSize();int side=sizeCanvas.x-192,dx=sizeCanvas.x-800,dy=sizeCanvas.y-600;
@@ -295,6 +302,8 @@ void Desktop::adventure(){
  drawAdventureMinimap(side,clip,camera);
  const bool tablet=tabletFrontEnd_;
  const int heroTop=sizeCanvas.y-(tablet?216:201);
+ const int month=(game.day-1)/28+1,week=(game.day-1)%28/7+1,day=(game.day-1)%7+1;
+ const auto calendarText="第 "+std::to_string(month)+" 月  第 "+std::to_string(week)+" 周  第 "+std::to_string(day)+" 日";
  const int commandStep=std::clamp((heroTop-199)/8,22,33);
  const int commandsBottom=tablet?197+8*commandStep:399;
  const int rosterRows=tablet?7:5;
@@ -383,7 +392,25 @@ void Desktop::adventure(){
 
  if(tablet)box({side+7,heroTop+7,2,61},player);
  else box({609+dx,399+dy,183,174},Brown);
- if(!tablet||hasHero){
+ if(adventureDawnVisible()){
+  const SDL_Rect card{side+8,heroTop+7,176,174};
+  inset(card);
+  const SDL_Rect sceneArt{card.x+8,card.y+9,160,83};
+  box(sceneArt,{42,40,63,255});
+  box({sceneArt.x,sceneArt.y+27,sceneArt.w,39},{98,56,71,255});
+  box({sceneArt.x,sceneArt.y+43,sceneArt.w,24},{171,96,74,255});
+  const int center=sceneArt.x+sceneArt.w/2,horizon=sceneArt.y+66;
+  SDL_SetRenderDrawColor(renderer_,240,192,123,255);
+  for(int row=-17;row<0;++row){
+   const int radius=int(std::sqrt(17*17-row*row));
+   SDL_RenderDrawLine(renderer_,center-radius,horizon+row,center+radius,horizon+row);
+  }
+  box({sceneArt.x,horizon,sceneArt.w,17},{45,36,44,255});
+  box({sceneArt.x+7,horizon,sceneArt.w-14,1},ClassicGold);
+  outline(sceneArt,{110,84,56,255});
+  centerText("新的一天",{card.x+8,card.y+102,160,29},18,ChromeText);
+  centerText(calendarText,{card.x+8,card.y+136,160,21},12,ChromeText);
+ }else if(!tablet||hasHero){
   const SDL_Rect portraitArea{615+dx,heroTop+4,56,64};
   heroPortrait(game.hero,portraitArea);
   button(portraitArea,"",openHero,true,true,"打开当前英雄详情（H）");
@@ -435,38 +462,42 @@ void Desktop::adventure(){
   constexpr int desktopY[]={197,229,261,293,325,358};
   const SDL_Rect r{680+dx+std::max(0,column)*32,tablet?197+row*commandStep:desktopY[row],
                    column<0?63:31,tablet?commandStep-2:row==4?28:row==5?29:30};
-  if(tablet){
-   // Reuse the earlier artwork for existing actions. Tablet-only controls
-   // use captions on matching blue plates, with the same hit rectangles.
+  const bool searchPlate=row==(tablet?4:0)&&column==(tablet?0:1);
+  if(tablet||searchPlate){
+   // Supplemental controls share the existing toolbar's button dimensions.
    bool painted=false;
-   if(row<4)painted=originalImage("advmap.pcx",r,SDL_Rect{680+column*32,desktopY[row],31,30});
+   if(row<4&&!searchPlate)painted=originalImage("advmap.pcx",r,SDL_Rect{680+column*32,desktopY[row],31,30});
    else if(row>=6){const int legacy=row-2;painted=originalImage("advmap.pcx",r,SDL_Rect{680,desktopY[legacy],63,legacy==4?28:29});}
    if(!painted){
     if(!originalImage("advmap.pcx",r,SDL_Rect{10,578,56,18}))box(r,ClassicBlue);
     outline(r,ClassicGold);
     const int x=r.x+r.w/2,y=r.y+r.h/2;
-    if(row==4&&column==1){
-     centerText("?",{r.x+1,r.y+1,r.w,r.h},18,{62,32,20,255});
-     centerText("?",r,18,ChromeText);
+    if(searchPlate){
+     const int lensX=x-3,lensY=y-3;
+     constexpr int ring[][2]={{-7,-3},{-3,-7},{3,-7},{7,-3},{7,3},{3,7},{-3,7},{-7,3},{-7,-3}};
+     SDL_SetRenderDrawColor(renderer_,ChromeText.r,ChromeText.g,ChromeText.b,255);
+     for(int index=1;index<9;++index)
+      SDL_RenderDrawLine(renderer_,lensX+ring[index-1][0],lensY+ring[index-1][1],lensX+ring[index][0],lensY+ring[index][1]);
+     for(int offset=0;offset<3;++offset)
+      SDL_RenderDrawLine(renderer_,lensX+5+offset,lensY+5,x+8+offset,y+8);
+    }else if(row==4){
+     box({x-10,y-7,9,14},ChromeText);box({x+1,y-7,10,14},ClassicGold);
+     for(int line:{-4,-1,2}){
+      box({x-8,y+line,5,1},Brown);box({x+3,y+line,6,1},Brown);
+     }
     }else{
      auto shape=[this](const std::array<SDL_FPoint,3>& points,SDL_Color color){
       const SDL_Vertex vertices[]={{points[0],color,{}},{points[1],color,{}},{points[2],color,{}}};
       SDL_RenderGeometry(renderer_,nullptr,vertices,3,nullptr,0);
      };
      const float cx=float(x),cy=float(y);
-     if(row==4){
-      shape({SDL_FPoint{cx+7,cy-8},{cx+3,cy+3},{cx-3,cy-3}},ChromeText);
-      shape({SDL_FPoint{cx-7,cy+8},{cx+3,cy+3},{cx-3,cy-3}},ClassicGold);
-      outline({x-9,y-9,19,19},ClassicGold);
-     }else{
-      const int direction=column==0?1:-1;
-      const int arrowY=y-3;
-      box({x-2,arrowY-5,5,11},ClassicGold);
-      shape({SDL_FPoint{cx-6,float(arrowY)},{cx+7,float(arrowY)},{cx+.5f,float(arrowY+direction*7)}},ChromeText);
-      box({x-8,y+8,17,2},ClassicGold);
-      box({x-8,y+6,2,3},ChromeText);
-      box({x+7,y+6,2,3},ChromeText);
-     }
+     const int direction=column==0?1:-1;
+     const int arrowY=y-3;
+     box({x-2,arrowY-5,5,11},ClassicGold);
+     shape({SDL_FPoint{cx-6,float(arrowY)},{cx+7,float(arrowY)},{cx+.5f,float(arrowY+direction*7)}},ChromeText);
+     box({x-8,y+8,17,2},ClassicGold);
+     box({x-8,y+6,2,3},ChromeText);
+     box({x+7,y+6,2,3},ChromeText);
     }
    }
   }
@@ -475,7 +506,8 @@ void Desktop::adventure(){
   if(inside(r,{mouseX_,mouseY_}))rollover=hint;
  };
  control(0,0,"王国","王国总览：查看英雄、城镇、驻军与日收入",[this]{scene=Scene::Overview;overviewPage_=0;});
- control(0,1,"图层",game.mapLevels==2?"当前为"+std::string(game.mapLevel?"地下":"地上")+"层；通过地下通道抵达另一层":"地上/地下切换：本地图没有地下层",[]{},false);
+ if(tablet)control(0,1,"图层",game.mapLevels==2?"当前为"+std::string(game.mapLevel?"地下":"地上")+"层；通过地下通道抵达另一层":"地上/地下切换：本地图没有地下层",[]{},false);
+ else control(0,1,"搜索","搜索此层已探索物体（/）",[this]{openMapSearch();});
  control(1,0,"任务","任务记录：查看已触发的地图剧情和奖励",[this]{scene=Scene::Journal;journalPage_=0;},game.imported());
  control(1,1,"休眠","英雄休眠：切换当前英雄的休眠状态",[this]{if(game.heroes.contains(game.activeHeroId))game.heroes[game.activeHeroId].sleeping=!game.heroes[game.activeHeroId].sleeping;persist();},game.imported()&&(!tablet||hasHero));
  control(2,0,"行军","移动英雄（M）：先点击地图规划路线，再点击此按钮行军",[this]{marching_=!route_.empty();},!route_.empty());
@@ -483,8 +515,8 @@ void Desktop::adventure(){
  control(3,0,"藏宝","藏宝图（P）：查看方尖碑揭开的圣杯位置；在目标格按 D 挖掘",[this]{scene=Scene::Puzzle;marching_=false;});
  control(3,1,"设置","系统选项",[this]{openOptions();});
  if(tablet){
-  control(4,0,"定位","将地图视野移到当前英雄",centerHero,hasHero);
-  control(4,1,"帮助","查看地图和战斗的触屏操作",[this]{scene=Scene::Help;focus_=-1;});
+  control(4,0,"搜索","搜索此层已探索物体（/）",[this]{openMapSearch();});
+  control(4,1,"百科","查看英雄、生物、技能和法术资料（I）",[this]{openCodex();});
   control(5,0,"快存","将当前进度写入快速存档（S）",[this]{saveManually();},sessionActive_);
   control(5,1,"读档","打开本地存档列表",[this]{openMenuLoad();});
  }
@@ -510,7 +542,6 @@ void Desktop::adventure(){
  static const std::string defaultStatus="冒险地图";
  const auto& statusText=!rollover.empty()?rollover:toastUntil_>SDL_GetTicks64()?toast_:game.log.empty()?defaultStatus:game.log.back();
  const int footerY=sizeCanvas.y-22;
- const int month=(game.day-1)/28+1,week=(game.day-1)%28/7+1,day=(game.day-1)%7+1;
  if(tablet){
   const SDL_Rect status{8,sizeCanvas.y-46,side-16,24};
   const SDL_Rect line{status.x+8,status.y+2,status.w-16,status.h-4};
@@ -525,7 +556,7 @@ void Desktop::adventure(){
   resourceBar(footerY,resourceRight-resourceLeft,resourceLeft);
   const SDL_Rect calendar{side-2,footerY,189,19};
   if(!originalImage("aresbar.pcx",calendar,SDL_Rect{595,0,199,22}))box(calendar,ClassicBlue);
-  centerText("第 "+std::to_string(month)+" 月  第 "+std::to_string(week)+" 周  第 "+std::to_string(day)+" 日",calendar,11,ChromeText);
+  centerText(calendarText,calendar,11,ChromeText);
  }else{
   const int saveX=clip.x+clip.w-146;
   const SDL_Rect status{9,sizeCanvas.y-45,saveX-15,18};
@@ -537,7 +568,7 @@ void Desktop::adventure(){
   button({saveX+75,sizeCanvas.y-47,69,24},"读档",[this]{openMenuLoad();},true,false,"打开本地存档列表");
   resourceBar(footerY,sizeCanvas.x-200);
   if(!originalImage("aresbar.pcx",{606+dx,footerY,189,19},SDL_Rect{595,0,199,22}))box({606+dx,footerY,189,19},{132,18,12,255});
-  text("第 "+std::to_string(month)+" 月  第 "+std::to_string(week)+" 周  第 "+std::to_string(day)+" 日",613+dx,sizeCanvas.y-20,10);
+  text(calendarText,613+dx,sizeCanvas.y-20,10);
  }
 }
 }

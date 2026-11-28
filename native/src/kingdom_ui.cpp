@@ -33,15 +33,145 @@ void Desktop::townServices(){
  originalButton({615,522,64,32},"iokay.def",0,[this]{scene=Scene::Town;focus_=-1;},true,-1,"关闭建筑服务，返回城镇（Esc）");
 }
 void Desktop::kingdomOverview(){
- originalImage("overview.pcx",{0,0,800,600});centerText(overviewTowns_?"王国总览 · 城镇":"王国总览 · 英雄",{22,2,703,22},17,{236,213,130,255});
- std::vector<int>ids;if(overviewTowns_){for(const auto&o:game.objects)if(o.type==ObjectType::Town&&o.owner==game.currentOwner())ids.push_back(o.id);}else ids=game.ownedHeroes();int pages=std::max(1,(int(ids.size())+3)/4);overviewPage_=std::clamp(overviewPage_,0,pages-1);
- for(int row=0;row<4;++row){int index=overviewPage_*4+row;if(index>=int(ids.size()))break;int id=ids[index],y=30+row*116;Army army{};
-  if(overviewTowns_){const auto&t=id==game.activeTownId?game.town:game.settlements.at(id);const auto*o=game.objectById(id);frame("itpa.def",0,2+t.faction*2+(t.built[Castle]?18:0),{31,y+13,48,32});text(o?o->name:"城镇",92,y+7,16);text(Factions[t.faction].name+" · 日收入 "+std::to_string(t.built[Capitol]?4000:t.built[CityHall]?2000:t.built[TownHall]?1000:500),92,y+35,11);army=t.garrison;button({31,y+7,250,95},"",[this,id]{game.selectTown(id);scene=Scene::Town;},true,true,"查看城镇建设、驻军与招募");}
-  else{const auto&h=id==game.activeHeroId?game.hero:game.heroes.at(id).value;heroPortrait(h,{31,y+10,58,64});text(shownHeroName(h)+" · 等级 "+std::to_string(h.level),100,y+7,15);text("攻 "+std::to_string(h.attack)+"  防 "+std::to_string(h.defense)+"  力 "+std::to_string(h.power)+"  知 "+std::to_string(h.knowledge),100,y+33,11);text("行动力 "+std::to_string(h.movement)+"  魔法 "+std::to_string(h.mana),100,y+56,11);army=h.army;button({31,y+7,250,95},"",[this,id]{activateHero(id);scene=Scene::Hero;},true,true,"选择英雄并查看属性、技能与装备");}
-  for(int slot=0;slot<ArmySlots;++slot)if(!army[slot].empty()){int x=294+slot*60;portrait(army[slot].unit,{x,y+12,48,53});text(std::to_string(army[slot].count),x+3,y+68,12);}
+ constexpr SDL_Color Ink{244,231,202,255},Gold{236,213,130,255},Muted{207,190,158,255};
+ constexpr SDL_Color Edge{119,91,57,255},Active{185,145,74,255},Card{55,39,30,255},Slot{32,24,22,255};
+ constexpr int Rows=4;
+ panel({10,8,780,584});
+ text("王国总览",24,17,22,Gold);
+ for(int tab=0;tab<2;++tab){
+  const bool towns=tab==1,selected=overviewTowns_==towns;
+  const SDL_Rect rect{479+tab*100,14,93,34};
+  box(rect,selected?Active:Slot);outline(rect,selected?Gold:Edge);
+  centerText(towns?"城镇":"英雄",rect,14,selected?Slot:Ink);
+  button(rect,"",[this,towns]{if(overviewTowns_!=towns){overviewTowns_=towns;overviewPage_=0;}},true,true,
+         towns?"查看城镇和驻军":"查看英雄、技能和已装备宝物");
  }
- button({24,499,85,40},"上一页",[this]{--overviewPage_;},overviewPage_>0);button({628,499,85,40},"下一页",[this]{++overviewPage_;},overviewPage_+1<pages);centerText(std::to_string(overviewPage_+1)+" / "+std::to_string(pages),{260,499,220,40},15);
- button({747,493,51,32},"英雄",[this]{overviewTowns_=false;overviewPage_=0;});button({747,530,51,32},"城镇",[this]{overviewTowns_=true;overviewPage_=0;});originalButton({747,568,51,30},"hsbtns.def",0,[this]{scene=Scene::Adventure;focus_=-1;},true,-1,"关闭王国总览（Esc）");resourceBar(578,744);
+ button({679,14,98,34},"返回",[this]{scene=Scene::Adventure;focus_=-1;},true,false,"关闭王国总览，返回冒险地图（Esc）");
+
+ std::vector<int> ids;
+ if(!game.imported())ids.push_back(overviewTowns_?game.activeTownId:game.activeHeroId);
+ else if(overviewTowns_){
+  for(const auto& object:game.objects){
+   if(object.type==ObjectType::Town&&object.owner==game.currentOwner()&&game.settlements.contains(object.id))ids.push_back(object.id);
+  }
+ }else ids=game.ownedHeroes();
+ const int pages=std::max(1,(int(ids.size())+Rows-1)/Rows);
+ overviewPage_=std::clamp(overviewPage_,0,pages-1);
+ if(ids.empty())centerText(overviewTowns_?"目前没有城镇":"目前没有英雄",{23,57,754,440},16,Muted);
+
+ const auto clippedText=[this](const std::string& label,SDL_Rect bounds,int size,SDL_Color color){
+  SDL_RenderSetClipRect(renderer_,&bounds);
+  text(label,bounds.x,bounds.y,size,color);
+  SDL_RenderSetClipRect(renderer_,nullptr);
+ };
+ const auto armyRow=[this,Slot,Edge,Ink](const Army& army,int x,int y,int width,int height){
+  for(int i=0;i<ArmySlots;++i){
+   const SDL_Rect rect{x+i*(width+4),y,width,height};
+   box(rect,Slot);outline(rect,Edge);
+   const auto& stack=army[i];
+   if(stack.empty())continue;
+   const int picture=std::min(width-4,height-5);
+   portrait(stack.unit,{rect.x+(rect.w-picture)/2,rect.y+1,picture,picture});
+   box({rect.x+1,rect.y+height-13,rect.w-2,12},{16,11,8,234});
+   centerText(std::to_string(stack.count),{rect.x,rect.y+height-14,width,14},10,Ink);
+  }
+ };
+ for(int row=0;row<Rows;++row){
+  const int index=overviewPage_*Rows+row;
+  if(index>=int(ids.size()))break;
+  const int id=ids[index],y=56+row*113;
+  const SDL_Rect card{23,y,754,106};
+  box(card,Card);outline(card,Edge);
+  box({307,y+6,1,94},Edge);
+  if(overviewTowns_){
+   const bool current=id==game.activeTownId;
+   const auto& town=current?game.town:game.settlements.at(id);
+   const auto* object=game.imported()?game.objectById(id):game.objectAt(town.pos);
+   const std::string name=object&&object->type==ObjectType::Town?object->name:Factions[town.faction].name;
+   const int hall=town.built[Capitol]?3:town.built[CityHall]?2:town.built[TownHall]?1:0;
+   constexpr int hallIncome[]{500,1000,2000,4000};
+   const int income=hallIncome[hall]+(town.built[GrailBuilding]?5000:0);
+   const int fort=town.built[Castle]?2:town.built[Citadel]?1:town.built[Fort]?0:3;
+   frame("itpt.def",0,town.faction*2+(fort==3?18:0),{33,y+10,54,60});
+   clippedText(name,{97,y+9,196,25},16,Ink);
+   text(Factions[town.faction].name,97,y+37,12,Muted);
+   text("每日 "+std::to_string(income)+" 金币",97,y+58,12,Gold);
+   frame("itmtl.def",0,hall,{34,y+75,25,25});
+   frame("itmcl.def",0,fort,{64,y+75,25,25});
+   if(current)outline(card,Active);
+   button({29,y+4,270,98},"",[this,id]{
+     if(id!=game.activeTownId)game.selectTown(id);
+     scene=Scene::Town;focus_=-1;
+    },true,true,"打开城镇："+name);
+   text("驻军",321,y+9,13,Gold);
+   armyRow(town.garrison,321,y+32,57,62);
+   continue;
+  }
+
+  const bool active=id==game.activeHeroId;
+  const Hero& hero=active?game.hero:game.heroes.at(id).value;
+  const std::string name=shownHeroName(hero);
+  const auto openHero=[this,id]{
+   if(id!=game.activeHeroId)activateHero(id);
+   if(id!=game.activeHeroId)return;
+   heroArtifact_=-1;heroArtifactPage_=0;
+   scene=Scene::Hero;focus_=-1;
+  };
+  heroPortrait(hero,{33,y+7,48,53});
+  clippedText(name,{90,y+5,142,24},16,Ink);
+  centerText(std::to_string(hero.level)+" 级",{230,y+6,64,19},11,active?Gold:Muted);
+  constexpr int primaryFrames[]{0,1,2,5};
+  constexpr const char* statNames[]{"攻击","防御","力量","知识"};
+  std::string primarySummary;
+  for(int stat=0;stat<4;++stat){
+   const int value=heroPrimary(hero,stat);
+   const SDL_Rect rect{90+stat*51,y+31,48,20};
+   frame("pskil42.def",0,primaryFrames[stat],{rect.x,rect.y,19,19});
+   centerText(std::to_string(value),{rect.x+19,rect.y,29,20},12,Ink);
+   primarySummary+=(stat?"  ":"")+std::string(statNames[stat])+" "+std::to_string(value);
+  }
+  text("魔法 "+std::to_string(hero.mana)+"   行动力 "+std::to_string(hero.movement),90,y+51,10,Muted);
+  armyRow(hero.army,33,y+68,34,32);
+  if(active)outline(card,Active);
+  button({29,y+4,270,98},"",openHero,true,true,"打开英雄："+name+"\n"+primarySummary);
+
+  text("技能",321,y+12,13,Gold);
+  int position=0;
+  for(int skill=0;skill<SkillCount;++skill){
+   const int level=hero.skills[skill];
+   if(level<=0||position>=8)continue;
+   const SDL_Rect rect{375+35*position++,y+7,30,30};
+   box(rect,Slot);outline(rect,Edge);
+   frame("secskill.def",0,3+OriginalSkillIcons[skill]*3+std::clamp(level-1,0,2),{rect.x+1,rect.y+1,28,28});
+   button(rect,"",openHero,true,true,SkillLevels[std::min(level,3)]+SkillNames[skill]);
+  }
+  if(position==0)text("尚未习得",375,y+12,12,Muted);
+
+  box({321,y+46,448,1},Edge);
+  text("装备",321,y+60,13,Gold);
+  const auto& equipment=hero.wornArtifacts;
+  constexpr int ArtifactSlotsShown=10;
+  for(int slot=0;slot<std::min(ArtifactSlotsShown,int(equipment.size()));++slot){
+   const int artifact=equipment[slot];
+   const SDL_Rect rect{375+35*slot,y+54,30,30};
+   box(rect,Slot);outline(rect,Edge);
+   frame("artifact.def",0,artifact,{rect.x+1,rect.y+1,28,28});
+   const auto effect=artifactEffectText(artifact);
+   button(rect,"",openHero,true,true,artifactName(artifact)+(effect.empty()?"":"\n"+effect));
+  }
+  if(equipment.empty())text("未装备宝物",375,y+59,12,Muted);
+  if(int(equipment.size())>ArtifactSlotsShown)centerText("+"+std::to_string(int(equipment.size())-ArtifactSlotsShown),
+                                                        {728,y+54,40,30},12,Muted);
+ }
+
+ button({24,507,90,34},"上一页",[this]{--overviewPage_;},overviewPage_>0);
+ centerText(std::to_string(overviewPage_+1)+" / "+std::to_string(pages),{117,507,68,34},13,Ink);
+ button({188,507,90,34},"下一页",[this]{++overviewPage_;},overviewPage_+1<pages);
+ text("每日收入",301,515,12,Gold);
+ const auto daily=cost(game.dailyIncome());
+ clippedText(daily.empty()?"0":daily,{366,515,404,23},12,Ink);
+ box({23,549,754,1},Edge);
+ resourceBar(560,754,23);
 }
 void Desktop::battleExitDialog(){
  battle();buttons_.clear();mapDialog({170,150,460,280},Scene::Battle);bool surrender=battleExitSurrender_;centerText(surrender?"投降":"撤退",{190,170,420,35},25,{236,213,130,255});

@@ -18,7 +18,8 @@ void Desktop::openOptions(){
  clearOptionsBackdrop();
  if(presentedScene_==scene)optionsBackdrop_=copyCanvas();
  optionsReturn_=scene;
- optionsTab_=scene==Scene::Battle?OptionsTab::Battle:OptionsTab::General;
+ if(scene==Scene::Battle)optionsTab_=OptionsTab::Battle;
+ else if(!tabletFrontEnd_||scene==Scene::Menu)optionsTab_=OptionsTab::General;
  scene=Scene::Options;
  focus_=-1;
  marching_=false;
@@ -48,7 +49,14 @@ std::string Desktop::audioTheme()const{
  const auto*tile=game.tile(game.hero.pos);return std::string("terrain.")+(tile&&tile->terrain==Terrain::Dirt?"dirt":tile&&tile->terrain==Terrain::Sand?"sand":tile&&tile->terrain==Terrain::Water?"water":"grass");
 }
 void Desktop::updateAudio(){
- auto events=game.takeEvents();auto motionEvents=battleMotion_.takeEvents();if(!audio_)return;audio_->consume(events);audio_->consume(motionEvents);auto theme=audioTheme();audio_->music(theme,!theme.starts_with("report."));
+ auto events=game.takeEvents();
+ if(scene!=Scene::Adventure)adventureDawnDay_=0;
+ else if(tabletFrontEnd_)for(const auto& event:events)
+  if(event.type==GameEventType::NewDay&&event.detail==game.day){
+   adventureDawnDay_=event.detail;
+   adventureDawnStarted_=animationTime_;
+  }
+ auto motionEvents=battleMotion_.takeEvents();if(!audio_)return;audio_->consume(events);audio_->consume(motionEvents);auto theme=audioTheme();audio_->music(theme,!theme.starts_with("report."));
  std::vector<std::pair<float,AmbientCue>> nearby;
  Scene context=scene==Scene::Options?optionsReturn_:scene;if(context==Scene::Market)context=marketReturn_;
  if(context==Scene::Adventure&&!game.battle&&!game.report)for(const auto&object:game.objects){
@@ -312,6 +320,9 @@ void Desktop::optionsRenderTests(const std::filesystem::path&directory){
  game.battle.reset();game.report.emplace();scene=Scene::Report;game.result=1;game.report->won=true;check(audioTheme()=="report.scenario-win","Scenario victory used ordinary battle music");
  game.result=-1;game.report->won=false;check(audioTheme()=="report.ultimate-loss","Scenario defeat used ordinary battle music");
  game.result=0;check(audioTheme()=="report.loss","Ordinary battle defeat used scenario music");game=Game::create();settings_=ClientSettings{};
+ tabletFrontEnd_=true;scene=Scene::Adventure;render();openOptions();
+ check(optionsTab_==OptionsTab::Battle,"Tablet options lost the last selected tab after returning to the map");
+ key(SDLK_ESCAPE,KMOD_NONE);tabletFrontEnd_=tablet;
  // Exercise the native window-point boundary, including letterboxing and a
  // stale release position observed with SDL2-compat on the Retina desktop.
  auto raw=[this](Point logical){int w=0,h=0;SDL_GetWindowSize(window_,&w,&h);auto layout=displayLayout(w,h,w,h,scene==Scene::Adventure);return Point{int(std::lround(layout.pointX+(logical.x+.5)*layout.pointScale)),int(std::lround(layout.pointY+(logical.y+.5)*layout.pointScale))};};

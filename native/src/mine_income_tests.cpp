@@ -40,6 +40,22 @@ void Desktop::mineIncomeRenderTests(const std::filesystem::path& directory){
  key(SDLK_e,KMOD_NONE);check(game.day==capturedDay+3&&game.resources[Ore]==ore+6,"Keyboard end turn did not continue ore production");
  check(game.randomState==rng&&game.validate(),"Mine production consumed RNG or invalidated game state");
  std::ofstream(directory/"mine-income-audit.json")<<nlohmann::json{{"captureViaMapRoute",true},{"startAtMineApproach",true},{"captureDoesNotPayImmediately",true},{"heroLeftMine",true},{"pointerDownDoesNotAdvanceDay",true},{"nativePointerReleaseDepositsIncome",true},{"keyboardDepositsIncome",true},{"initialOre",ore},{"finalOre",game.resources[Ore]},{"elapsedDays",3},{"mornings",mornings},{"rngUnchanged",true}}.dump(2)<<'\n';
+ const bool tablet=tabletFrontEnd_;
+ tabletFrontEnd_=true;
+ SDL_SetWindowSize(window_,1133,744);
+ render();
+ const int previousDay=game.day;
+ fixedAnimationTime_=clock+=1000;
+ key(SDLK_e,KMOD_NONE);
+ const auto settled=game.toJson();
+ render();render();
+ check(adventureDawnVisible()&&adventureDawnDay_==previousDay+1,"Tablet sidebar did not show the settled new day");
+ check(screenshot(directory/"adventure-tablet-new-day.png"),"Tablet new-day card screenshot failed");
+ fixedAnimationTime_=clock+AdventureDawnDuration;
+ render();
+ check(!adventureDawnVisible()&&game.toJson()==settled,"New-day card did not expire without changing the game");
+ tabletFrontEnd_=tablet;
+ adventureDawnDay_=0;
  cancelPointer();game=Game::create();scene=Scene::Town;settings_=settings;fixedAnimationTime_=0;mouseX_=mouseY_=-1;SDL_SetWindowSize(window_,oldW,oldH);
 }
 }

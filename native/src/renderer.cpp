@@ -65,7 +65,7 @@ Desktop::Desktop(std::filesystem::path root,bool hidden,std::filesystem::path sa
  showLoading(20);
  if(!hidden)pointerInput_=std::make_unique<NativePointerInput>(window_);
 }
-Desktop::~Desktop(){try{flushAutosave();autosave_.reset();}catch(const std::exception&e){std::cerr<<"Autosave shutdown: "<<e.what()<<'\n';}restoreSystemCursor();pointerInput_.reset();audio_.reset();clearArtworkCache();clearMenuContext();clearOptionsBackdrop();resetBattleTextures();if(canvas_.texture)SDL_DestroyTexture(canvas_.texture);if(frontFrame_.texture)SDL_DestroyTexture(frontFrame_.texture);if(minimapTerrain_.texture)SDL_DestroyTexture(minimapTerrain_.texture);for(auto&[k,i]:images_)if(i.texture)SDL_DestroyTexture(i.texture);for(auto&[k,i]:texts_)if(i.texture)SDL_DestroyTexture(i.texture);for(auto&[n,f]:fonts_)TTF_CloseFont(f);if(renderer_)SDL_DestroyRenderer(renderer_);if(window_)SDL_DestroyWindow(window_);TTF_Quit();IMG_Quit();SDL_Quit();}
+Desktop::~Desktop(){try{flushAutosave();autosave_.reset();}catch(const std::exception&e){std::cerr<<"Autosave shutdown: "<<e.what()<<'\n';}restoreSystemCursor();pointerInput_.reset();audio_.reset();clearArtworkCache();clearMenuContext();clearOptionsBackdrop();if(mapSearchBackdrop_.texture)SDL_DestroyTexture(mapSearchBackdrop_.texture);resetBattleTextures();if(canvas_.texture)SDL_DestroyTexture(canvas_.texture);if(frontFrame_.texture)SDL_DestroyTexture(frontFrame_.texture);if(minimapTerrain_.texture)SDL_DestroyTexture(minimapTerrain_.texture);for(auto&[k,i]:images_)if(i.texture)SDL_DestroyTexture(i.texture);for(auto&[k,i]:texts_)if(i.texture)SDL_DestroyTexture(i.texture);for(auto&[n,f]:fonts_)TTF_CloseFont(f);if(renderer_)SDL_DestroyRenderer(renderer_);if(window_)SDL_DestroyWindow(window_);TTF_Quit();IMG_Quit();SDL_Quit();}
 std::string Desktop::artworkKey(const std::string&name,bool keyed,ArtworkTint tint){
  constexpr const char* suffix[]={"","#blue","#petrified","#battle-count"};
  return name+(keyed?"#key":"#raw")+suffix[int(tint)];
@@ -498,7 +498,7 @@ void Desktop::render(){animationTime_=fixedAnimationTime_.value_or(SDL_GetTicks6
   if(!canvas_.texture)throw std::runtime_error(SDL_GetError());SDL_SetTextureBlendMode(canvas_.texture,SDL_BLENDMODE_NONE);SDL_SetTextureScaleMode(canvas_.texture,SDL_ScaleModeNearest);
  }
  if(SDL_SetRenderTarget(renderer_,canvas_.texture)!=0)throw std::runtime_error(SDL_GetError());
- SDL_RenderSetViewport(renderer_,nullptr);SDL_RenderSetScale(renderer_,float(pixelScale_),float(pixelScale_));SDL_RenderSetClipRect(renderer_,nullptr);buttons_.clear();SDL_SetRenderDrawColor(renderer_,7,6,5,255);SDL_RenderClear(renderer_);switch(scene){case Scene::Pandora:pandoraDialog();break;case Scene::Treasure:treasureDialog();break;case Scene::Loading:loading();break;case Scene::Combination:combinationDialog();break;case Scene::PortalChoice:adventureSpellPanel();break;case Scene::WorldSurvey:worldSurvey();break;case Scene::Menu:menu();break;case Scene::Adventure:adventure();break;case Scene::Town:town();break;case Scene::Build:build();break;case Scene::Recruit:recruit();break;case Scene::Army:army();break;case Scene::Split:split();break;case Scene::Hero:hero();break;case Scene::Spells:spellbook();break;case Scene::Battle:battle();break;case Scene::Level:level();break;case Scene::Report:report();break;case Scene::Help:help();break;case Scene::Codex:codex();break;case Scene::Scenario:scenario();break;case Scene::University:university();break;case Scene::MageGuild:mageGuild();break;case Scene::Market:market();break;case Scene::BuildConfirm:buildConfirm();break;case Scene::Fort:fort();break;case Scene::Options:options();break;case Scene::Outcome:outcome();break;case Scene::Visit:visitDialog();break;case Scene::Puzzle:puzzle();break;case Scene::Maps:mapLibrary();break;case Scene::Tavern:tavern();break;case Scene::Journal:journal();break;case Scene::Meeting:meeting();break;case Scene::Neutral:neutralDialog();break;case Scene::TownService:townServices();break;case Scene::Overview:kingdomOverview();break;case Scene::BattleExit:battleExitDialog();break;case Scene::Necromancy:necromancyDialog();break;}if(scene!=Scene::Menu&&focus_>=0&&focus_<int(buttons_.size())){auto r=buttons_[focus_].rect;outline({r.x-2,r.y-2,r.w+4,r.h+4},{255,245,170,255});}if(toastUntil_>SDL_GetTicks64()&&scene!=Scene::Loading&&scene!=Scene::Treasure&&scene!=Scene::Pandora&&scene!=Scene::Adventure&&scene!=Scene::Market&&scene!=Scene::Town&&scene!=Scene::Build&&scene!=Scene::BuildConfirm&&scene!=Scene::Fort&&scene!=Scene::Recruit&&scene!=Scene::Options&&scene!=Scene::Battle&&scene!=Scene::MageGuild&&scene!=Scene::Report&&scene!=Scene::Level&&scene!=Scene::Outcome&&scene!=Scene::Visit&&scene!=Scene::Puzzle&&scene!=Scene::Maps){panel({80,555,640,35});text(toast_,92,565,12,GoldColor,610);}drawButtonHint();drawAdventureCursor();SDL_RenderFlush(renderer_);SDL_SetRenderTarget(renderer_,nullptr);SDL_RenderSetViewport(renderer_,nullptr);SDL_RenderSetScale(renderer_,1,1);SDL_RenderSetClipRect(renderer_,nullptr);
+ SDL_RenderSetViewport(renderer_,nullptr);SDL_RenderSetScale(renderer_,float(pixelScale_),float(pixelScale_));SDL_RenderSetClipRect(renderer_,nullptr);buttons_.clear();SDL_SetRenderDrawColor(renderer_,7,6,5,255);SDL_RenderClear(renderer_);switch(scene){case Scene::Pandora:pandoraDialog();break;case Scene::Treasure:treasureDialog();break;case Scene::Loading:loading();break;case Scene::Combination:combinationDialog();break;case Scene::PortalChoice:adventureSpellPanel();break;case Scene::WorldSurvey:worldSurvey();break;case Scene::MapSearch:drawMapSearch();break;case Scene::Menu:menu();break;case Scene::Adventure:adventure();break;case Scene::Town:town();break;case Scene::Build:build();break;case Scene::Recruit:recruit();break;case Scene::Army:army();break;case Scene::Split:split();break;case Scene::Hero:hero();break;case Scene::Spells:spellbook();break;case Scene::Battle:case Scene::BattleGuide:battle();break;case Scene::Level:level();break;case Scene::Report:report();break;case Scene::Help:help();break;case Scene::Codex:codex();break;case Scene::Scenario:scenario();break;case Scene::University:university();break;case Scene::MageGuild:mageGuild();break;case Scene::Market:market();break;case Scene::BuildConfirm:buildConfirm();break;case Scene::Fort:fort();break;case Scene::Options:options();break;case Scene::Outcome:outcome();break;case Scene::Visit:visitDialog();break;case Scene::Puzzle:puzzle();break;case Scene::Maps:mapLibrary();break;case Scene::Tavern:tavern();break;case Scene::Journal:journal();break;case Scene::Meeting:meeting();break;case Scene::Neutral:neutralDialog();break;case Scene::TownService:townServices();break;case Scene::Overview:kingdomOverview();break;case Scene::BattleExit:battleExitDialog();break;case Scene::Necromancy:necromancyDialog();break;}if(scene!=Scene::Menu&&focus_>=0&&focus_<int(buttons_.size())){auto r=buttons_[focus_].rect;outline({r.x-2,r.y-2,r.w+4,r.h+4},{255,245,170,255});}if(toastUntil_>SDL_GetTicks64()&&scene!=Scene::Loading&&scene!=Scene::Treasure&&scene!=Scene::Pandora&&scene!=Scene::Adventure&&scene!=Scene::Market&&scene!=Scene::Town&&scene!=Scene::Build&&scene!=Scene::BuildConfirm&&scene!=Scene::Fort&&scene!=Scene::Recruit&&scene!=Scene::Options&&scene!=Scene::Battle&&scene!=Scene::BattleGuide&&scene!=Scene::MapSearch&&scene!=Scene::MageGuild&&scene!=Scene::Report&&scene!=Scene::Level&&scene!=Scene::Outcome&&scene!=Scene::Visit&&scene!=Scene::Puzzle&&scene!=Scene::Maps){panel({80,555,640,35});text(toast_,92,565,12,GoldColor,610);}drawButtonHint();drawAdventureCursor();SDL_RenderFlush(renderer_);SDL_SetRenderTarget(renderer_,nullptr);SDL_RenderSetViewport(renderer_,nullptr);SDL_RenderSetScale(renderer_,1,1);SDL_RenderSetClipRect(renderer_,nullptr);
  SDL_Rect full{layout.pixelX,layout.pixelY,canvas_.w,canvas_.h};
  if(frontBackdropDrawn_&&(w!=cw||h!=ch)){
   if(!frontFrame_.texture||frontFrame_.w!=w||frontFrame_.h!=h){
@@ -510,13 +510,14 @@ void Desktop::render(){animationTime_=fixedAnimationTime_.value_or(SDL_GetTicks6
    SDL_RenderSetViewport(renderer_,nullptr);SDL_RenderSetScale(renderer_,1,1);
    SDL_RenderSetClipRect(renderer_,nullptr);
    SDL_SetRenderDrawColor(renderer_,39,31,26,255);SDL_RenderClear(renderer_);
-   if(scene==Scene::Options&&tabletFrontEnd_&&optionsBackdrop_.texture){
+   const auto& backdrop=scene==Scene::MapSearch?mapSearchBackdrop_:optionsBackdrop_;
+   if((scene==Scene::Options||scene==Scene::MapSearch)&&tabletFrontEnd_&&backdrop.texture){
     // Keep the captured map or battlefield at the device aspect ratio. The
     // dialog and its hit boxes still use the normal 4:3 window transform.
-    const float fit=std::min(float(w)/optionsBackdrop_.w,float(h)/optionsBackdrop_.h);
-    const float bw=optionsBackdrop_.w*fit,bh=optionsBackdrop_.h*fit;
+    const float fit=std::min(float(w)/backdrop.w,float(h)/backdrop.h);
+    const float bw=backdrop.w*fit,bh=backdrop.h*fit;
     const SDL_FRect background{(w-bw)*.5f,(h-bh)*.5f,bw,bh};
-    SDL_RenderCopyF(renderer_,optionsBackdrop_.texture,nullptr,&background);
+    SDL_RenderCopyF(renderer_,backdrop.texture,nullptr,&background);
     box({0,0,w,h},{14,10,7,34});
     auto overlay=[&](SDL_Rect logical){
      auto toPixel=[&](int value){return int(std::lround(value*layout.pixelScale));};
@@ -526,7 +527,7 @@ void Desktop::render(){animationTime_=fixedAnimationTime_.value_or(SDL_GetTicks6
      box({dest.x+4,dest.y+5,dest.w,dest.h},{10,6,4,140});
      SDL_RenderCopy(renderer_,canvas_.texture,&source,&dest);
     };
-    overlay(OptionsPanelBounds);
+    overlay(scene==Scene::MapSearch?MapSearchBounds:OptionsPanelBounds);
     if(hintBounds_)overlay(*hintBounds_);
    }else{
     const int border=std::max(1,int(std::lround(layout.pixelScale)));
@@ -546,7 +547,14 @@ void Desktop::click(Point p,bool shift){if(scene==Scene::Adventure&&inside(adven
  if(scene==Scene::Adventure&&inside(adventureMinimapRect(),p)){panAdventureMinimap(p);return;}(void)shift;for(auto it=buttons_.rbegin();it!=buttons_.rend();++it)if(it->contains(p)){if(!it->enabled)return;auto action=it->action;focus_=-1;marching_=false;if(audio_)audio_->effect("button.wav");action();return;}}
 void Desktop::key(SDL_Keycode code,SDL_Keymod mod){
  if((mod&KMOD_GUI)&&code==SDLK_q){requestQuit();return;}
- if(code==SDLK_ESCAPE&&!sessionActive_&&(scene==Scene::Help||scene==Scene::Codex)){
+ if(scene==Scene::MapSearch){mapSearchKey(code,mod);return;}
+ if(scene==Scene::BattleGuide){battleGuideKey(code);return;}
+ if(scene==Scene::Battle&&code==SDLK_F1){openBattleGuide();return;}
+ if(scene==Scene::Adventure&&code==SDLK_SLASH){openMapSearch();return;}
+ if(scene==Scene::Codex&&code==SDLK_ESCAPE){
+  scene=codexReturn_;focus_=-1;return;
+ }
+ if(code==SDLK_ESCAPE&&!sessionActive_&&scene==Scene::Help){
   scene=Scene::Menu;focus_=-1;return;
  }
  if(scene==Scene::Pandora){
@@ -602,10 +610,11 @@ void Desktop::key(SDL_Keycode code,SDL_Keymod mod){
    if(code==SDLK_l&&!(mod&KMOD_SHIFT)){openMenuLoad();return;}
    if(code==SDLK_h){menuView_=MenuView::Scores;focus_=-1;return;}
    if(code==SDLK_c){menuView_=MenuView::Credits;focus_=-1;return;}
-   if(code==SDLK_i){scene=Scene::Codex;focus_=-1;return;}
+   if(code==SDLK_i){openCodex();return;}
    if(code==SDLK_q){requestQuit();return;}
   }
  }
+ if(scene==Scene::Adventure&&code==SDLK_i){openCodex();return;}
  if(code==SDLK_F7){settings_.hdArtwork=!settings_.hdArtwork;applyOptions();return;}
  if(code==SDLK_F6&&(game.battle||battleMotion_.active())){settings_.battleGrid=!settings_.battleGrid;applyOptions();return;}
  if(code==SDLK_ESCAPE&&autoCombat_&&(game.battle||battleMotion_.active())){autoCombat_=false;return;}
@@ -682,12 +691,21 @@ void Desktop::handleEvent(const SDL_Event&e){
  case SDL_RENDER_DEVICE_RESET:resetRenderTextures(true);break;
  case SDL_TEXTINPUT:
   if(scene==Scene::Menu&&menuView_==MenuView::Save)insertSaveText(e.text.text);
+  if(scene==Scene::MapSearch){
+   mapSearchComposition_.clear();
+   if(mapSearchQuery_.size()+std::char_traits<char>::length(e.text.text)<=96){
+    mapSearchQuery_+=e.text.text;
+    updateMapSearch();
+   }
+  }
   break;
  case SDL_TEXTEDITING:
   if(scene==Scene::Menu&&menuView_==MenuView::Save)saveComposition_=e.edit.text;
+  if(scene==Scene::MapSearch)mapSearchComposition_=e.edit.text;
   break;
  case SDL_KEYDOWN:
-  if(!e.key.repeat||(scene==Scene::Menu&&menuView_==MenuView::Save&&e.key.keysym.sym==SDLK_BACKSPACE))
+  if(!e.key.repeat||(e.key.keysym.sym==SDLK_BACKSPACE&&
+     (scene==Scene::MapSearch||(scene==Scene::Menu&&menuView_==MenuView::Save))))
    key(e.key.keysym.sym,SDL_Keymod(e.key.keysym.mod));
   break;
  case SDL_WINDOWEVENT:
@@ -738,6 +756,7 @@ void Desktop::handleEvent(const SDL_Event&e){
  }
  case SDL_MOUSEWHEEL:
   if(scene==Scene::Maps&&!mapsAdvanced_&&e.wheel.y){scrollMapList(e.wheel.y<0?3:-3);}
+  else if(scene==Scene::MapSearch&&e.wheel.y){moveMapSearchSelection(e.wheel.y<0?3:-3);}
   else if(scene==Scene::Visit&&e.wheel.y){visitPage_=std::max(0,visitPage_+(e.wheel.y<0?1:-1));}
   else if(scene==Scene::Adventure&&!background_&&!drag_&&!minimapDragging_&&inside(adventureMapRect(),{e.wheel.mouseX,e.wheel.mouseY})){
    // AppKit/SDL deltas already follow the system's natural-scroll setting.
@@ -929,11 +948,229 @@ void Desktop::renderTests(const std::filesystem::path&dir){fixedAnimationTime_=0
   scene=Scene::Battle;pendingSpell_=sacrificeTarget_=-1;toastUntil_=0;fixedAnimationTime_=0;render();
   check(screenshot(dir/("battle-original-roster-"+std::to_string(group)+".png")),"Original roster screenshot failed");
  }
- scenarioRenderTests(dir);townRenderTests(dir);optionsRenderTests(dir);battleRenderTests(dir);graphicsRenderTests(dir);moraleRenderTests(dir);pointerRenderTests(dir);runtimeFlowRenderTests(dir);displayRenderTests(dir);menuRenderTests(dir);mineIncomeRenderTests(dir);terrainRenderTests(dir);adventureArtworkRenderTests(dir);mapArtworkRenderTests(dir);adventureVisitRenderTests(dir);cursorRenderTests(dir);combatCursorRenderTests(dir);outcomeRenderTests(dir);ownershipRenderTests(dir);touchRenderTests(dir);hintRenderTests(dir);encounterRenderTests(dir);campaignFlowRenderTests(dir);int screens=0;for(const auto&entry:std::filesystem::directory_iterator(dir))if(entry.path().extension()==".png")screens++;std::cout<<"Native UI flow passed. Rendered "<<screens<<" screens to "<<dir<<'\n';}
+ scenarioRenderTests(dir);townRenderTests(dir);optionsRenderTests(dir);battleRenderTests(dir);graphicsRenderTests(dir);moraleRenderTests(dir);pointerRenderTests(dir);runtimeFlowRenderTests(dir);displayRenderTests(dir);menuRenderTests(dir);codexRenderTests(dir);mapSearchRenderTests(dir);mineIncomeRenderTests(dir);terrainRenderTests(dir);adventureArtworkRenderTests(dir);mapArtworkRenderTests(dir);adventureVisitRenderTests(dir);cursorRenderTests(dir);combatCursorRenderTests(dir);outcomeRenderTests(dir);ownershipRenderTests(dir);touchRenderTests(dir);hintRenderTests(dir);encounterRenderTests(dir);campaignFlowRenderTests(dir);int screens=0;for(const auto&entry:std::filesystem::directory_iterator(dir))if(entry.path().extension()==".png")screens++;std::cout<<"Native UI flow passed. Rendered "<<screens<<" screens to "<<dir<<'\n';}
 }
 
 namespace h3 {
-void Desktop::codex(){title("原版兵种资料 · 九阵营与中立生物",Scene::Menu);for(int f=0;f<9;f++)button({29+f*83,76,77,28},Factions[f].name,[this,f]{codexFaction_=f;codexUnit_=f*14;});button({29,113,150,28},"中立生物",[this]{codexFaction_=9;codexUnit_=126;});int start=codexFaction_<9?codexFaction_*14:126,count=codexFaction_<9?14:15;
- for(int i=0;i<count;i++){int unit=start+i,x=32+i%8*95,y=158+i/8*111;portrait(unit,{x,y,53,59});text(Units[unit].name,x,y+63,10,unit==codexUnit_?GoldColor:Muted);button({x-2,y-2,89,92},"",[this,unit]{codexUnit_=unit;},true,true,"查看"+Units[unit].name+"的属性、费用和能力");if(unit==codexUnit_)outline({x-2,y-2,89,92},GoldColor);}
- const auto&u=Units[codexUnit_];text(u.name,34,395,20,GoldColor);text("攻击 "+std::to_string(u.attack)+"   防御 "+std::to_string(u.defense)+"   生命 "+std::to_string(u.hp)+"   速度 "+std::to_string(u.speed),34,430,14);text("伤害 "+std::to_string(u.minDamage)+"–"+std::to_string(u.maxDamage)+"   增长 "+std::to_string(u.growth)+"   占格 "+std::to_string(u.size),34,460,14);text("费用 "+cost(unitCost(codexUnit_)),34,490,13,GoldColor);text(u.abilitySummary,34,521,11,Muted,720);}
+namespace {
+constexpr int CodexRows=8, CodexHeroCount=156, CodexHeroesPerFaction=16, CodexCreaturesPerFaction=14;
+constexpr SDL_Rect CodexHeading{32,67,736,37},CodexList{32,146,280,414},CodexDetails{323,146,445,414};
+constexpr SDL_Color CodexWell{42,33,29,255},CodexBorder{125,95,60,255},CodexSelection{79,60,37,255};
+constexpr std::array<const char*,SkillCount> CodexSkillSummaries{
+ "提高部队的近战伤害。","提高部队的远程伤害。","减少部队承受的物理伤害。",
+ "增加英雄每日的陆地行动力。","提高可学习的法术等级。","提高英雄的魔法值上限。",
+ "增加英雄每日恢复的魔法值。","提高部队士气。",
+ "降低气系法术消耗并提高其效果。","降低火系法术消耗并提高其效果。",
+ "降低水系法术消耗并提高其效果。","降低土系法术消耗并提高其效果。",
+ "提高部队幸运。","减轻地形对陆地行军的影响。","扩大英雄探索地图的范围。",
+ "影响野兵交涉，并降低投降费用。","增加英雄每日的航海行动力。",
+ "攻城时可手动控制投石车瞄准。","战斗胜利后有机会学会敌方施放过的法术。",
+ "战斗胜利后可将阵亡活物转化为亡灵部队。","增加英雄每日提供的金币收入。",
+ "相邻会面的己方英雄可以交流法术。","第一轮战斗前可以调整部队位置。",
+ "可操作弩车，并提高弩车的攻击表现。","增加英雄获得的经验。",
+ "提高伤害类法术的伤害。","增加部队抵抗敌方法术的几率。",
+ "提高急救帐篷单次恢复的生命值。"
+};
+std::string codexSkillEffect(int skill,int rank){
+ const auto level=skillDescription(skill,rank);
+ if(level!=SkillLevels[rank]+SkillNames[skill])return level;
+ const auto number=[](std::array<int,3> levels,int rank){return std::to_string(levels[rank-1]);};
+ switch(skill){
+ case Offense:return "近战伤害加成 "+std::to_string(rank*10)+"%。";
+ case Archery:return "远程伤害加成 "+number({10,25,50},rank)+"%。";
+ case Armorer:return "承受的物理伤害减少 "+std::to_string(rank*5)+"%。";
+ case Logistics:return "陆地基础行动力加成 "+std::to_string(rank*10)+"%。";
+ case Wisdom:return "允许学习 "+std::to_string(rank+2)+" 级及以下的法术。";
+ case Intelligence:return "基础魔法值上限提高 "+number({25,50,100},rank)+"%。";
+ case Mysticism:return "每日额外恢复 "+std::to_string(rank)+" 点魔法值。";
+ case Leadership:return "部队士气提高 "+std::to_string(rank)+" 点。";
+ case LuckSkill:return "部队幸运提高 "+std::to_string(rank)+" 点。";
+ case Pathfinding:return "地形惩罚降低 "+number({25,50,100},rank)+" 个百分点，最低为零。";
+ case Scouting:return "探索距离增加 "+std::to_string(rank)+" 格。";
+ case Navigation:return "每日航海行动力提高 "+std::to_string(rank*750)+" 点。";
+ case Estates:return "每日额外产出 "+number({125,250,500},rank)+" 金币。";
+ case Artillery:return "弩车可手动控制，最多攻击 "+std::to_string(rank>=2?2:1)+" 次。双倍伤害几率 "+number({50,75,100},rank)+"%。";
+ case AirMagic:case FireMagic:case WaterMagic:case EarthMagic:
+  return "使用此等级的学派效果与魔法值消耗，具体变化由法术决定。";
+ case Learning:return "获得的经验增加 "+std::to_string(rank*5)+"%。";
+ case Sorcery:return "伤害类法术伤害加成 "+std::to_string(rank*5)+"%。";
+ case Resistance:return "基础法术抵抗几率 "+number({5,10,20},rank)+"%。";
+ case FirstAid:return "急救帐篷单次最多可恢复 "+std::to_string(25*(rank+1))+" 点生命值。";
+ default:return {};
+ }
+}
+}
+void Desktop::openCodex(){
+ codexReturn_=scene;scene=Scene::Codex;focus_=-1;marching_=false;
+}
+void Desktop::codex(){
+ title("资料图鉴",std::nullopt);
+ button({700,22,65,28},"返回",[this]{scene=codexReturn_;focus_=-1;});
+ constexpr std::array<const char*,4> tabs{"生物","英雄","技能","法术"};
+ auto tabButton=[this](SDL_Rect r,const std::string& label,bool selected,std::function<void()> action){
+  box(r,selected?CodexSelection:CodexWell);
+  outline(r,selected?GoldColor:CodexBorder);
+  centerText(label,r,13,selected?GoldColor:Muted);
+  button(r,label,std::move(action),true,true);
+ };
+ for(int i=0;i<int(tabs.size());++i){
+  const auto tab=static_cast<CodexTab>(i);
+  tabButton({CodexHeading.x+i*138,CodexHeading.y,128,CodexHeading.h},tabs[i],codexTab_==tab,[this,tab]{codexTab_=tab;});
+ }
+ if(codexReturn_==Scene::Adventure)
+  button({582,22,104,28},"操作指南",[this]{scene=Scene::Help;focus_=-1;});
+ box(CodexList,CodexWell);outline(CodexList,CodexBorder);
+ box(CodexDetails,CodexWell);outline(CodexDetails,CodexBorder);
+
+ const bool creatures=codexTab_==CodexTab::Creatures,heroes=codexTab_==CodexTab::Heroes,skills=codexTab_==CodexTab::Skills;
+ const int perFaction=heroes?CodexHeroesPerFaction:CodexCreaturesPerFaction;
+ const int total=creatures?int(CreatureUnitCount):heroes?CodexHeroCount:skills?int(SkillCount):int(SpellCount);
+ int& current=creatures?codexUnit_:heroes?codexHero_:skills?codexSkill_:codexSpell_;
+ int first=0,last=total;
+ if(creatures||heroes){
+  int& group=heroes?codexHeroGroup_:codexFaction_;
+  group=std::clamp(group,0,FactionCount);
+  first=group*perFaction;last=group<FactionCount?first+perFaction:total;
+  for(int f=0;f<=FactionCount;++f){
+   const std::string label=f<FactionCount?Factions[f].name:heroes?"特殊英雄":"中立";
+   tabButton({32+f*74,112,69,26},label,group==f,[activeGroup=&group,selected=&current,f,perFaction]{
+    *activeGroup=f;*selected=f*perFaction;
+   });
+  }
+ }else text(skills?"选择技能，查看精通等级与效果":"选择法术，查看学派、消耗与施法效果",34,118,13,Muted);
+
+ auto entryId=[skills](int ordinal){return skills?OriginalSkills[ordinal]:ordinal;};
+ if(skills)current=std::clamp(current,0,total-1);
+ else current=std::clamp(current,first,last-1);
+ int selection=first;
+ while(entryId(selection)!=current&&selection<last-1)++selection;
+ const int page=(selection-first)/CodexRows,pages=(last-first+CodexRows-1)/CodexRows;
+ auto findHero=[](int id){Hero hero;heroDefaults(hero,id);return hero;};
+ auto icon=[&](int entry,SDL_Rect r){
+  if(creatures)portrait(entry,r);
+  else if(heroes)heroPortrait(findHero(entry),r);
+  else if(skills)frame("secskill.def",0,3+OriginalSkillIcons[entry]*3,r);
+  else{
+   const int id=Spells[entry].originalId;
+   const int h=r.w*64/76;
+   if(id>=0)art("original/spells/spells.png",{r.x,r.y+(r.h-h)/2,r.w,h},SDL_Rect{20+83*(id%11),500+66*(id/11),76,64});
+  }
+ };
+ auto name=[&](int entry)->std::string{
+  if(creatures)return Units[entry].name;
+  if(heroes)return shownHeroName(findHero(entry));
+  if(skills)return SkillNames[entry];
+  return Spells[entry].name;
+ };
+ for(int row=0;row<CodexRows&&first+page*CodexRows+row<last;++row){
+  const int entry=entryId(first+page*CodexRows+row);
+  const SDL_Rect bounds{42,157+row*44,260,39};
+  box(bounds,entry==current?CodexSelection:SDL_Color{53,41,34,255});
+  if(entry==current)box({bounds.x,bounds.y,2,bounds.h},GoldColor);
+  icon(entry,{bounds.x+9,bounds.y+4,30,31});
+  const auto label=name(entry);
+  text(label,bounds.x+48,bounds.y+9,15,entry==current?GoldColor:Muted);
+  button(bounds,"",[selected=&current,entry]{*selected=entry;},true,true,"查看"+label+"的资料");
+ }
+ button({42,521,67,29},"上一页",[selected=&current,entryId,first,page]{*selected=entryId(first+(page-1)*CodexRows);},page>0);
+ button({234,521,68,29},"下一页",[selected=&current,entryId,first,page]{*selected=entryId(first+(page+1)*CodexRows);},page+1<pages);
+ centerText(std::to_string(page+1)+" / "+std::to_string(pages),{111,522,120,28},12,Muted);
+
+ SDL_RenderSetClipRect(renderer_,&CodexDetails);
+ const SDL_Rect largeIcon{340,162,58,64};
+ icon(current,largeIcon);
+ text(name(current),413,165,22,GoldColor);
+ box({340,234,409,1},CodexBorder);
+ auto primary=[this](const std::array<int,4>& values,const std::array<const char*,4>& labels){
+  for(int i=0;i<4;++i){
+   const SDL_Rect r{340+i*103,251,95,61};
+   box(r,CodexSelection);outline(r,CodexBorder);
+   centerText(labels[i],{r.x,r.y+4,r.w,23},13,Muted);
+   centerText(std::to_string(values[i]),{r.x,r.y+27,r.w,28},19,GoldColor);
+  }
+ };
+ if(creatures){
+  const auto& unit=Units[current];
+  text(unit.faction>=0?Factions[unit.faction].name:"中立生物",413,199,13,Muted);
+  primary({unit.attack,unit.defense,unit.hp,unit.speed},{"攻击","防御","生命","速度"});
+  text("伤害 "+std::to_string(unit.minDamage)+"–"+std::to_string(unit.maxDamage)+
+       "    周产量 "+std::to_string(unit.growth)+"    占格 "+std::to_string(unit.size),340,330,14);
+  if(unit.shots)text("弹药 "+std::to_string(unit.shots),340,357,14);
+  text("招募费用 "+cost(unitCost(current)),340,384,14,GoldColor);
+  if(!unit.abilitySummary.empty())text(unit.abilitySummary,340,424,14,Muted,406);
+ }else if(heroes){
+  const auto hero=findHero(current);
+  text(current<FactionCount*CodexHeroesPerFaction?Factions[current/CodexHeroesPerFaction].name:"特殊英雄",413,199,13,Muted);
+  primary({hero.attack,hero.defense,hero.power,hero.knowledge},{"攻击","防御","力量","知识"});
+  text("特长",340,329,15,GoldColor);
+  text(heroSpecialtyDescription(hero),340,355,14,Muted,406);
+  text("初始技能",340,405,15,GoldColor);
+  int x=340;
+  for(int skill=0;skill<SkillCount;++skill)if(hero.skills[skill]>0){
+   frame("secskill.def",0,3+OriginalSkillIcons[skill]*3+hero.skills[skill]-1,{x,431,34,34});
+   text(SkillLevels[hero.skills[skill]]+SkillNames[skill],x+40,440,13,Muted);
+   x+=140;
+  }
+  std::string spells;
+  for(int i=0;i<SpellCount;++i)if(hero.spells[i]){
+   if(!spells.empty())spells+="、";
+   spells+=Spells[i].name;
+  }
+  if(x==340)text("无",340,435,13,Muted);
+  if(!spells.empty())text("初始法术  "+spells,340,495,14,GoldColor,405);
+  else if(hero.spellbook)text("初始持有魔法书",340,495,14,GoldColor);
+ }else if(skills){
+  text("英雄辅助技能",413,199,13,Muted);
+  text(CodexSkillSummaries[current],340,253,15,GoldColor,409);
+  for(int rank=1;rank<=3;++rank){
+   const int y=286+(rank-1)*82;
+   frame("secskill.def",0,2+OriginalSkillIcons[current]*3+rank,{340,y,42,42});
+   text(SkillLevels[rank],394,y,14,GoldColor);
+   text(codexSkillEffect(current,rank),394,y+22,12,Muted,355);
+  }
+ }else{
+  const auto& spell=Spells[current];
+  text(std::to_string(spell.level)+" 级 · "+(spell.adventure?"冒险法术":"战斗法术"),413,199,13,Muted);
+  std::string schools;
+  for(const auto& [bit,label]:std::array<std::pair<int,const char*>,4>{{{AirSchool,"气"},{FireSchool,"火"},{WaterSchool,"水"},{EarthSchool,"土"}}})if(spell.school&bit){
+   if(!schools.empty())schools+=" / ";
+   schools+=label;
+  }
+  if(!schools.empty())text("学派  "+schools,340,253,15,GoldColor);
+  text("魔法值  "+std::to_string(spell.cost)+"  ·  专精后 "+std::to_string(spell.skilledCost),340,286,15);
+  // Use neutral reference stats rather than the live hero or enemy caster.
+  static const Game reference{};
+  text(reference.spellDescription(current),340,338,15,Muted,410);
+  if(spell.implemented&&!spell.adventure)text("示例按力量 1、未学习学派计算。",340,518,12,Muted);
+ }
+ SDL_RenderSetClipRect(renderer_,nullptr);
+}
+void Desktop::codexRenderTests(const std::filesystem::path& directory){
+ auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
+ const auto savedScene=scene,savedReturn=codexReturn_;
+ const auto savedMenu=menuView_;
+ const auto savedTab=codexTab_;
+ const auto savedSelection=std::array{codexFaction_,codexUnit_,codexHeroGroup_,codexHero_,codexSkill_,codexSpell_};
+ const auto state=game.toJson();
+ const bool marching=marching_;
+ scene=Scene::Adventure;key(SDLK_i,KMOD_NONE);render();
+ check(scene==Scene::Codex&&codexReturn_==Scene::Adventure,"Codex keyboard access failed on Adventure");
+ click({232,84},false);render();
+ check(codexTab_==CodexTab::Heroes&&screenshot(directory/"codex-heroes.png"),"Codex hero tab failed");
+ click({65,125},false);render();click({273,537},false);render();
+ check(codexHero_==CodexRows,"Codex hero pagination failed");
+ click({373,84},false);render();
+ check(codexTab_==CodexTab::Skills&&screenshot(directory/"codex-skills.png"),"Codex skill tab failed");
+ key(SDLK_TAB,KMOD_NONE);key(SDLK_DOWN,KMOD_NONE);key(SDLK_RETURN,KMOD_NONE);render();
+ check(codexTab_==CodexTab::Creatures,"Codex tabs lost keyboard navigation");
+ click({508,84},false);render();
+ check(codexTab_==CodexTab::Spells&&screenshot(directory/"codex-spells.png"),"Codex spell tab failed");
+ key(SDLK_ESCAPE,KMOD_NONE);
+ check(scene==Scene::Adventure&&game.toJson()==state,"Codex changed the active game");
+ scene=Scene::Menu;menuView_=MenuView::Main;key(SDLK_i,KMOD_NONE);render();click({733,35},false);
+ check(scene==Scene::Menu,"Codex did not return to the main menu");
+ scene=savedScene;codexReturn_=savedReturn;menuView_=savedMenu;codexTab_=savedTab;
+ codexFaction_=savedSelection[0];codexUnit_=savedSelection[1];codexHeroGroup_=savedSelection[2];
+ codexHero_=savedSelection[3];codexSkill_=savedSelection[4];codexSpell_=savedSelection[5];marching_=marching;focus_=-1;
+}
 }

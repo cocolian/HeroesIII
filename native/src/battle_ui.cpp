@@ -1,7 +1,9 @@
 #include "h3/renderer.hpp"
 #include "h3/battle_layout.hpp"
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <iterator>
 #include <stdexcept>
 
 namespace h3 {
@@ -10,8 +12,28 @@ constexpr SDL_Color GoldColor{236,213,130,255};
 constexpr SDL_Color FrameGold{172,140,80,255},FrameShadow{92,74,47,255};
 constexpr SDL_Color Panel{27,39,62,255},Recess{16,25,44,255};
 constexpr Point FieldOffset{82,88};
+
+struct BattleGuideItem {
+ const char* action;
+ const char* description;
+};
+struct BattleGuidePage {
+ const char* title;
+ std::array<BattleGuideItem,3> items;
+};
+constexpr BattleGuidePage BattleGuidePages[]={
+ {"移动与攻击",{{{"移动","轻点可达的空格，让当前部队移动。"},
+                 {"攻击","轻点敌军或数量牌，部队会选择可达位置攻击。"},
+                 {"射击","远程部队符合射击条件时会直接射击。"}}}},
+ {"查看与行动",{{{"查看部队","长按部队，或轻点上方的行动顺序卡片。"},
+                 {"等待","点沙漏，将当前部队的行动推迟到本轮稍后。"},
+                 {"防御","点盾牌，让当前部队结束行动并提高防御。"}}}},
+ {"施放魔法",{{{"英雄施法","英雄拥有魔法书时，可从底栏打开魔法书。"},
+               {"选定目标","选择法术，再轻点符合条件的部队或战场格。"},
+               {"生物施法","有施法能力的生物可以从底栏选择生物施法。"}}}}
+};
 }
-bool Desktop::tabletBattleLayout()const{return tabletFrontEnd_&&scene==Scene::Battle;}
+bool Desktop::tabletBattleLayout()const{return tabletFrontEnd_&&(scene==Scene::Battle||scene==Scene::BattleGuide);}
 SDL_Rect Desktop::battleFieldRect()const{
  if(!tabletBattleLayout())return {0,0,800,556};
  const auto canvas=canvasLogicalSize();
@@ -62,9 +84,73 @@ void Desktop::battleAction(const std::function<std::string()>& action){
  }
  say(message);
 }
+void Desktop::openBattleGuide(){
+ if(scene!=Scene::Battle||(!game.battle&&!battleMotion_.active()))return;
+ cancelPointer();
+ buttons_.clear();
+ focus_=-1;
+ battleGuidePage_=0;
+ scene=Scene::BattleGuide;
+}
+void Desktop::closeBattleGuide(){
+ cancelPointer();
+ buttons_.clear();
+ focus_=-1;
+ scene=Scene::Battle;
+}
+void Desktop::battleGuideKey(SDL_Keycode key){
+ if(key==SDLK_ESCAPE||key==SDLK_F1||key==SDLK_RETURN||key==SDLK_KP_ENTER){
+  closeBattleGuide();
+ }else if(key==SDLK_LEFT||key==SDLK_RIGHT){
+  battleGuidePage_=std::clamp(battleGuidePage_+(key==SDLK_LEFT?-1:1),0,int(std::size(BattleGuidePages))-1);
+ }
+}
+void Desktop::battleGuide(){
+ buttons_.clear();
+ const auto canvas=canvasLogicalSize();
+ const auto field=battleFieldRect();
+ const SDL_Rect guide{field.x+(field.w-482)/2,field.y+(field.h-338)/2,482,338};
+ box({0,0,canvas.x,canvas.y},{7,10,16,105});
+ box({guide.x+5,guide.y+5,guide.w,guide.h},{5,8,15,170});
+ box(guide,Panel);
+ outline(guide,FrameGold);
+ box({guide.x+17,guide.y+15,35,34},Recess);
+ outline({guide.x+17,guide.y+15,35,34},FrameShadow);
+ centerText("?",{guide.x+17,guide.y+15,35,34},22,GoldColor);
+ text("战斗操作指南",guide.x+64,guide.y+17,22,GoldColor);
+ rightText("战斗已暂停",{guide.x+317,guide.y+17,148,34},13,{205,194,169,255});
+
+ for(int i=0;i<int(std::size(BattleGuidePages));++i){
+  const SDL_Rect tab{guide.x+17+i*150,guide.y+65,145,39};
+  const bool selected=i==battleGuidePage_;
+  box(tab,selected?SDL_Color{53,69,99,255}:Recess);
+  outline(tab,selected?FrameGold:FrameShadow);
+  centerText(BattleGuidePages[i].title,tab,15,GoldColor);
+  button(tab,"",[this,i]{battleGuidePage_=i;},true,true,BattleGuidePages[i].title);
+ }
+ const auto& page=BattleGuidePages[battleGuidePage_];
+ for(int i=0;i<int(page.items.size());++i){
+  const auto& item=page.items[i];
+  const SDL_Rect row{guide.x+17,guide.y+117+i*49,guide.w-34,43};
+  box(row,Recess);
+  box({row.x+102,row.y+7,1,row.h-14},FrameShadow);
+  centerText(item.action,{row.x+4,row.y,94,row.h},14,GoldColor);
+  centerText(item.description,{row.x+104,row.y,row.w-105,row.h},13);
+ }
+ const SDL_Rect close{guide.x+guide.w-153,guide.y+280,136,41};
+ box(close,{55,72,103,255});
+ outline(close,FrameGold);
+ centerText("返回战斗",close,15,GoldColor);
+ button(close,"",[this]{closeBattleGuide();},true,true,"关闭指南并返回战斗（Esc）");
+ text("← → 切换说明   Esc 返回",guide.x+17,guide.y+291,13,{205,194,169,255});
+}
 void Desktop::battle(){
  const Battle*view=scene==Scene::Report?battleMotion_.retainedView():battleMotion_.view();if(!view&&game.battle)view=&*game.battle;if(!view){settle();return;}
- if(!tabletBattleLayout()){drawBattleField(*view,false);return;}
+ if(!tabletBattleLayout()){
+  drawBattleField(*view,false);
+  if(scene==Scene::BattleGuide)battleGuide();
+  return;
+ }
 
  // Keep the existing battlefield coordinate space for sprites, animation and
  // hit masks. The larger canvas only determines where that field is placed.
@@ -121,6 +207,12 @@ void Desktop::battle(){
  button(grid,"",[this]{
   settings_.battleGrid=!settings_.battleGrid;applyOptions();
  },true,true,"切换战场六边格显示（F6）");
+ const SDL_Rect guide{grid.x,grid.y+46,grid.w,grid.h};
+ box(guide,Recess);
+ outline(guide,FrameShadow);
+ centerText("?",guide,21,GoldColor);
+ button(guide,"",[this]{openBattleGuide();},true,true,"打开战斗操作指南（F1）");
+ if(scene==Scene::BattleGuide)battleGuide();
 }
 void Desktop::drawBattleField(const Battle& b,bool tablet){
  const bool busy=battleMotion_.active();
@@ -240,6 +332,49 @@ void Desktop::battleRenderTests(const std::filesystem::path&directory){
  battleMotion_.clear();game=Game::create();game.startBattle(15);scene=Scene::Battle;render();Point destination{4,7};int moving=game.current()->id;click(battleHexCenter(destination),false);
  auto unit=std::find_if(game.battle->units.begin(),game.battle->units.end(),[moving](const auto&stack){return stack.id==moving;});
  check(unit!=game.battle->units.end()&&unit->x==destination.x&&unit->y==destination.y,"Original hex center selected the wrong destination");
+ const bool tablet=tabletFrontEnd_;
+ int oldWidth=0,oldHeight=0;
+ SDL_GetWindowSize(window_,&oldWidth,&oldHeight);
+ constexpr int ipadWidth=1133,ipadHeight=744;
+ SDL_SetWindowSize(window_,ipadWidth,ipadHeight);
+ tabletFrontEnd_=true;
+ const auto layout=displayLayout(ipadWidth,ipadHeight,ipadWidth,ipadHeight,false,false,true);
+ auto tap=[&](Point p){
+  SDL_Event event{};
+  event.tfinger.fingerId=1;
+  event.tfinger.timestamp=100;
+  event.tfinger.x=float((layout.pointX+(p.x+.5)*layout.pointScale)/ipadWidth);
+  event.tfinger.y=float((layout.pointY+(p.y+.5)*layout.pointScale)/ipadHeight);
+  event.type=SDL_FINGERDOWN;handleNativeEvent(event);
+  event.tfinger.timestamp+=50;
+  event.type=SDL_FINGERUP;handleNativeEvent(event);
+ };
+ const auto field=battleFieldRect();
+ render();tap({field.x+839,field.y+70});
+ const auto guideField=battleFieldRect();
+ check(scene==Scene::BattleGuide&&battleGuidePage_==0&&SDL_RectEquals(&field,&guideField),
+       "Tablet battle guide did not open over the current battlefield");
+ const auto paused=game.toJson();
+ const auto pose=*battleMotion_.pose(moving);
+ fixedAnimationTime_=4000;tick();
+ check(battleMotion_.pose(moving)->x==pose.x&&battleMotion_.pose(moving)->frame==pose.frame,
+       "Battle guide advanced the movement animation");
+ shot("battle-guide-touch");
+ tap({field.x+52,field.y+190});
+ key(SDLK_d,KMOD_NONE);
+ check(scene==Scene::BattleGuide&&game.toJson()==paused,"Game accepted combat input behind the guide");
+ key(SDLK_RIGHT,KMOD_NONE);
+ check(battleGuidePage_==1,"Battle guide did not advance by keyboard");
+ render();tap({field.x+514,field.y+195});
+ check(battleGuidePage_==2,"Battle guide tabs did not accept pointer input");
+ shot("battle-guide-magic");
+ key(SDLK_ESCAPE,KMOD_NONE);
+ check(scene==Scene::Battle&&game.toJson()==paused,"Closing the guide changed combat");
+ key(SDLK_F1,KMOD_NONE);
+ render();tap({field.x+553,field.y+407});
+ check(scene==Scene::Battle&&game.toJson()==paused,"F1 or the touch close button failed");
+ tabletFrontEnd_=tablet;
+ SDL_SetWindowSize(window_,oldWidth,oldHeight);
  battleMotion_.clear();game=Game::create();scene=Scene::Town;autoCombat_=false;
  battleMotionRenderTests(directory);
  battleActionRenderTests(directory);

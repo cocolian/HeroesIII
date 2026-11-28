@@ -14,7 +14,7 @@
 #include <unordered_map>
 
 namespace h3 {
-enum class Scene {Menu,Adventure,Town,Build,Recruit,Army,Split,Hero,Spells,Battle,Level,Report,Help,Codex,Scenario,University,MageGuild,Market,BuildConfirm,Fort,Options,Outcome,Visit,Puzzle,Maps,Tavern,Journal,Meeting,Neutral,TownService,Overview,BattleExit,Necromancy,PortalChoice,WorldSurvey,Combination,Loading,Treasure,Pandora};
+enum class Scene {Menu,Adventure,Town,Build,Recruit,Army,Split,Hero,Spells,Battle,Level,Report,Help,Codex,Scenario,University,MageGuild,Market,BuildConfirm,Fort,Options,Outcome,Visit,Puzzle,Maps,Tavern,Journal,Meeting,Neutral,TownService,Overview,BattleExit,Necromancy,PortalChoice,WorldSurvey,Combination,Loading,Treasure,Pandora,MapSearch,BattleGuide};
 struct Button {
  SDL_Rect rect;std::function<void()> action;bool enabled=true;std::function<bool(Point)> hit;std::string hint;
  Button(SDL_Rect bounds,std::function<void()> callback,bool active=true,std::function<bool(Point)> shape={},std::string description={}):rect(bounds),action(std::move(callback)),enabled(active),hit(std::move(shape)),hint(std::move(description)){}
@@ -47,6 +47,10 @@ private:
  Scene presentedScene_=Scene::Menu;
  Image minimapTerrain_;
  std::vector<Uint32> minimapPixels_;
+ static constexpr uint64_t AdventureDawnDuration=1800;
+ int adventureDawnDay_=0;
+ uint64_t adventureDawnStarted_=0;
+ bool adventureDawnVisible()const;
  Point heroDirection_{1,0};
  std::unordered_map<std::string,std::vector<SDL_Rect>> heroRiderCrops_;
  bool preferOriginalHeroArt_=false;
@@ -102,6 +106,7 @@ private:
  static constexpr int MapListRows=12;
  static constexpr SDL_Rect MapListViewport{28,104,328,408};
  int mapListOffset_=0,mapSizeFilter_=0;
+ bool mapListCollapsed_=false;
  struct ScenarioOpening {
   Hero hero;
   int generatedFaction=-1,townFaction=-1;
@@ -113,6 +118,7 @@ private:
  int visitPage_=0;std::string visitMessage_;
  int locationObject_=0,locationPage_=0,locationSelected_=-1,locationAmount_=1;
  void mapLibrary();void mapOpeningOptions();void leaveMapLibrary();
+ void mapPreview(SDL_Rect,const nlohmann::json&);
  std::vector<int> matchingMaps()const;
  void scrollMapList(int);void moveMapSelection(int);void revealMapSelection();
  void selectMap(int);void selectScenarioFaction(int);
@@ -161,10 +167,15 @@ private:
  Point battleFieldPoint(Point)const;
  Image battleCanvas_,battleBackdrop_;
  int inspectedBattleStack_=-1;
+ int battleGuidePage_=0;
  void resetBattleTextures();
  void drawBattleField(const Battle&,bool tablet);
  void battleTurnOrder(const Battle&,SDL_Rect);
  void battleInspector(const Battle&,const CombatStack*,SDL_Rect);
+ void openBattleGuide();
+ void closeBattleGuide();
+ void battleGuideKey(SDL_Keycode);
+ void battleGuide();
  void openMarket(int objectId=0);void market();void marketAmount(int mouseX);SDL_Rect marketTrack()const;void originalButton(SDL_Rect,const std::string&,int normal,std::function<void()>,bool enabled=true,int disabled=-1,const std::string& hint={});void marketIcon(int resource,SDL_Rect);
  void handleEvent(const SDL_Event&);
  void handleNativeEvent(SDL_Event,bool precisePointer=false,SDL_Keymod=KMOD_NONE);Point windowPoint(Point)const;void movePointer(Point);
@@ -186,7 +197,23 @@ private:
  struct TerrainVisual {std::string asset;int frame=0;bool flipX=false,flipY=false;};TerrainVisual terrainVisual(Point)const;void terrainRenderTests(const std::filesystem::path&);
  std::string ownerName(int)const;SDL_Color ownerColor(int)const;std::string ownerHeroFlag(int)const;std::string ownerPage(const std::string&,int page,int owner)const;void ownershipRenderTests(const std::filesystem::path&);
  bool menuButtonContains(const std::string&,SDL_Rect,Point);void menuButton(SDL_Rect,const std::string&,std::function<void()>);void menuRenderTests(const std::filesystem::path&);
+ enum class CodexTab { Creatures, Heroes, Skills, Spells };
+ CodexTab codexTab_=CodexTab::Creatures;
+ Scene codexReturn_=Scene::Menu;
+ int codexHeroGroup_=0,codexHero_=0,codexSkill_=Offense,codexSpell_=MagicArrow;
+ void openCodex();void codexRenderTests(const std::filesystem::path&);
  std::string mapObjectAsset(const Object&)const;bool mapSpriteContains(const std::string&,Point,Point,bool visitable=true);const Object* adventureObjectAt(Point);
+ struct MapSearchResult {std::string label,category;Point pos;};
+ Image mapSearchBackdrop_{};
+ std::string mapSearchQuery_,mapSearchComposition_;
+ std::vector<MapSearchResult> mapSearchResults_;
+ static constexpr SDL_Rect MapSearchBounds{196,52,408,496};
+ static constexpr SDL_Rect MapSearchList{213,167,374,280};
+ static constexpr int MapSearchRows=8;
+ int mapSearchSelection_=0,mapSearchOffset_=0;
+ void openMapSearch();void closeMapSearch();void drawMapSearch();void updateMapSearch();
+ void moveMapSearchSelection(int);void locateMapSearchResult();void mapSearchKey(SDL_Keycode,SDL_Keymod);
+ void mapSearchRenderTests(const std::filesystem::path&);
  bool mapSpriteContains(const std::string& asset,SDL_Rect canvas,Point point);
  int adventureCursorFrame();void drawAdventureCursor();void restoreSystemCursor();void cursorRenderTests(const std::filesystem::path&);
  struct CursorVisual {std::string asset;int frame=0;Point hotspot{};};
