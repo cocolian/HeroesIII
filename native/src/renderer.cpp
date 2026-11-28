@@ -317,27 +317,16 @@ void Desktop::resourceBar(int y,int width,int left){
  constexpr int order[]={Wood,Mercury,Ore,Sulfur,Crystal,Gems,Gold};
  constexpr SDL_Rect crops[]={{364,432,30,29},{140,432,32,29},{217,428,32,32},
   {180,431,32,28},{254,433,32,24},{289,428,32,32},{326,435,32,26}};
- const bool tabletResources=tabletFrontEnd_&&(scene==Scene::Adventure||scene==Scene::Town);
  for(int column=0;column<ResourceCount;column++){
   const int resource=order[column],x=left+column*width/ResourceCount;
   const int cell=(column+1)*width/ResourceCount-column*width/ResourceCount;
   const std::string amount=std::to_string(game.resources[resource]);
-  int fontSize=tabletResources?11:10,pixels=0;
+  int fontSize=10,pixels=0;
   auto measure=[&]{TTF_SizeUTF8(font(fontSize),amount.c_str(),&pixels,nullptr);return int(std::ceil(pixels/pixelScale_));};
   int amountWidth=measure();
   while(fontSize>7&&iconWidth+gap+amountWidth+2*edge>cell){--fontSize;amountWidth=measure();}
   const int iconX=x+std::max(edge,(cell-iconWidth-gap-amountWidth)/2);
   const int labelX=iconX+iconWidth+gap;
-  if(tabletResources){
-   box({x,y,cell-1,height},{65,44,32,255});
-   box({x+1,y+1,cell-3,height-2},{107,72,47,255});
-   box({x+2,y+2,cell-5,height-4},{47,33,26,255});
-   const auto crop=crops[resource];
-   const int iconHeight=15,drawWidth=(iconHeight*crop.w+crop.h/2)/crop.h;
-   art("original/resources/Resources.png",{iconX+(iconWidth-drawWidth)/2,y+2,drawWidth,iconHeight},crop);
-   centerText(amount,{labelX,y,amountWidth,height},fontSize,{243,222,177,255});
-   continue;
-  }
   // Keep the PCX art at a fixed icon width. Expand or shrink only the
   // blank texture on either side, so the icon and value stay paired.
   auto slice=[&](int target,int count,int source,int sourceWidth){
@@ -521,7 +510,7 @@ void Desktop::render(){animationTime_=fixedAnimationTime_.value_or(SDL_GetTicks6
    SDL_RenderSetClipRect(renderer_,nullptr);
    // The game artwork and controls share the 4:3 canvas. Use a separate
    // warm frame in the unused space on wider screens.
-   uiSurface({0,0,w,h},UiMaterial::Leather);
+   SDL_SetRenderDrawColor(renderer_,39,31,26,255);SDL_RenderClear(renderer_);
    const int border=std::max(1,int(std::lround(layout.pixelScale)));
    box({full.x-border*3,full.y-border*3,full.w+border*6,full.h+border*6},{24,19,16,255});
    box({full.x-border,full.y-border,full.w+border*2,full.h+border*2},{136,106,64,255});

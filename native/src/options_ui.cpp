@@ -6,8 +6,8 @@
 namespace h3 {
 namespace {
 constexpr int X=160,Y=56;
-constexpr SDL_Color Ivory{247,231,202,255},GoldColor{236,207,149,255},Muted{206,181,148,255};
-constexpr SDL_Color Rail{145,106,69,255},Inset{47,30,23,255},PanelColor{57,39,28,255};
+constexpr SDL_Color GoldColor{236,213,130,255},Accent{183,143,78,255},Muted{182,160,128,255};
+constexpr SDL_Color Rail{112,83,56,255},Inset{40,29,23,255},PanelColor{61,43,32,255};
 }
 void Desktop::applyOptions(){if(audio_)audio_->settings(settings_);std::string error;if(!settings_.save(saveDir_/"client-options.json",error))say(error);}
 void Desktop::openOptions(){
@@ -68,17 +68,16 @@ void Desktop::options(){
  buttons_.clear();
  box({0,0,800,600},{14,10,7,65});
  const SDL_Rect outer{X-16,Y+3,512,476};
- uiFrame(outer,UiMaterial::Leather);
- uiSurface({outer.x+8,outer.y+8,outer.w-16,34},UiMaterial::Garnet);
- box({X+18,Y+43,449,1},Rail);
- text("系统选项",X+18,Y+14,22,Ivory);
+ box({outer.x+4,outer.y+5,outer.w,outer.h},{11,8,6,178});
+ box(outer,PanelColor);outline(outer,Accent);
+ outline({outer.x+3,outer.y+3,outer.w-6,outer.h-6},Rail);
+ box({X+18,Y+43,449,1},Accent);
+ text("系统选项",X+18,Y+14,22,GoldColor);
  const char* context=optionsReturn_==Scene::Battle?"战斗":optionsReturn_==Scene::Town?"城镇":optionsReturn_==Scene::Menu?"主菜单":"冒险地图";
  rightText(context,{X+355,Y+12,111,30},14,Muted);
 
  auto section=[this](SDL_Rect r,const char* label){
-  box(r,PanelColor);
-  box({r.x,r.y,r.w,1},Rail);
-  text(label,r.x+10,r.y+7,15,GoldColor);
+  box(r,Inset);outline(r,Rail);text(label,r.x+10,r.y+7,15,GoldColor);
  };
  section({X+18,Y+50,208,211},"地图与画面");
  section({X+18,Y+271,208,198},"音频");
@@ -88,10 +87,13 @@ void Desktop::options(){
  // Keep the return control first so Enter closes Options when no control has focus.
  saveControl({X+357,Y+415,99,47},optionsReturn_==Scene::Menu?"返回":"返回游戏",SaveIcon::Back,[this]{
   scene=optionsReturn_;focus_=-1;optionsDragging_=-1;
- },true,"确认选项并返回上一界面（Enter / Esc）",UiMaterial::Brass);
+ },true,"确认选项并返回上一界面（Enter / Esc）");
 
  auto choice=[this](SDL_Rect r,const char* label,bool chosen,std::function<void()> action,const std::string& hint){
-  uiControl(r,label,std::move(action),chosen?UiMaterial::Brass:UiMaterial::Leather,true,hint);
+  box(r,chosen?SDL_Color{94,63,40,255}:PanelColor);
+  outline(r,chosen?GoldColor:Rail);
+  button(r,label,std::move(action),true,true,hint);
+  centerText(label,r,13,chosen?GoldColor:Muted);
  };
  text("英雄移动速度",X+28,Y+78,13,Muted);
  const char* speeds[]={"慢","中","快","疾速"};
@@ -112,13 +114,11 @@ void Desktop::options(){
 
  auto toggle=[this](SDL_Rect r,const char* label,bool ClientSettings::*setting){
   const bool active=settings_.*setting;
-  uiControlFace(r,UiMaterial::Leather,true);
+  box(r,PanelColor);outline(r,Rail);
   button(r,label,[this,setting]{settings_.*setting=!(settings_.*setting);applyOptions();},true,true,label);
-  text(label,r.x+9,r.y+8,14,Ivory);
+  text(label,r.x+9,r.y+8,14,GoldColor);
   const SDL_Rect mark{r.x+r.w-39,r.y+5,31,r.h-10};
-  if(active)uiSurface(mark,UiMaterial::Garnet);
-  else box(mark,Inset);
-  outline(mark,Rail);
+  box(mark,active?SDL_Color{95,65,42,255}:Inset);outline(mark,active?Accent:Rail);
   centerText(active?"开":"关",mark,12,active?GoldColor:Muted);
  };
  toggle({X+246,Y+81,210,37},"显示移动路径",&ClientSettings::showPath);
@@ -134,17 +134,13 @@ void Desktop::options(){
   const char* label=kind?"音效音量":"音乐音量";
   text(label,track.x,track.y-20,13,Muted);
   rightText(std::to_string(selected)+" / 9",{track.x+115,track.y-23,75,23},12,settings_.muted?Muted:GoldColor);
-  const SDL_Rect groove{track.x,track.y+14,track.w,9};
-  box(groove,Inset);
-  outline(groove,Rail);
+  box({track.x,track.y+15,track.w,7},Rail);
   for(int level=0;level<10;++level){
    const SDL_Rect r{track.x+level*19,track.y,19,track.h};
-   if(!settings_.muted&&level<=selected)
-    box({r.x+2,r.y+16,r.w-3,5},{185,146,87,255});
+   box({r.x+2,r.y+15,r.w-3,7},!settings_.muted&&level<=selected?Accent:PanelColor);
    if(level==selected){
-    const SDL_Rect handle{r.x+5,r.y+8,10,21};
-    uiSurface(handle,settings_.muted?UiMaterial::Leather:UiMaterial::Brass);
-    outline(handle,settings_.muted?Rail:GoldColor);
+    box({r.x+6,r.y+7,8,23},PanelColor);
+    outline({r.x+6,r.y+7,8,23},settings_.muted?Muted:GoldColor);
    }
    button(r,"",[this,kind,level]{
     (kind?settings_.effects:settings_.music)=level;applyOptions();
@@ -154,12 +150,20 @@ void Desktop::options(){
  }
 
  if(toastUntil_>SDL_GetTicks64())text(toast_,X+248,Y+241,11,GoldColor,213);
- saveControl({X+246,Y+298,99,48},"载入进度",SaveIcon::Folder,[this]{openMenuLoad();},true,"打开本地存档列表",UiMaterial::Brass);
+ saveControl({X+246,Y+298,99,48},"载入进度",SaveIcon::Folder,[this]{openMenuLoad();},true,"打开本地存档列表");
  saveControl({X+357,Y+298,99,48},"保存进度",SaveIcon::Disk,[this]{openMenuSave();},sessionActive_,
-             sessionActive_?"为当前进度命名并保存":"开始或读入游戏后可保存",UiMaterial::Brass);
- uiControl({X+246,Y+357,210,47},"返回主菜单",[this]{scene=Scene::Menu;menuView_=MenuView::Main;focus_=-1;},
-           UiMaterial::Leather,true,"回到主菜单，可用 Esc 继续当前游戏");
- saveControl({X+246,Y+415,99,47},"退出游戏",SaveIcon::Exit,[this]{requestQuit();},true,"退出游戏（Q）",UiMaterial::Garnet);
+             sessionActive_?"为当前进度命名并保存":"开始或读入游戏后可保存");
+ choice({X+246,Y+357,210,47},"返回主菜单",true,[this]{scene=Scene::Menu;menuView_=MenuView::Main;focus_=-1;},"回到主菜单，可用 Esc 继续当前游戏");
+ const SDL_Rect quit{X+246,Y+415,99,47};
+ box(quit,{82,43,37,255});outline(quit,{175,112,79,255});
+ button(quit,"退出游戏",[this]{requestQuit();},true,true,"退出游戏（Q）");
+ const int x=quit.x+12,y=quit.y+17;
+ outline({x,y,9,13},Muted);
+ SDL_SetRenderDrawColor(renderer_,GoldColor.r,GoldColor.g,GoldColor.b,GoldColor.a);
+ SDL_RenderDrawLine(renderer_,x+4,y+6,x+15,y+6);
+ SDL_RenderDrawLine(renderer_,x+12,y+3,x+15,y+6);
+ SDL_RenderDrawLine(renderer_,x+12,y+9,x+15,y+6);
+ centerText("退出游戏",{quit.x+30,quit.y,quit.w-33,quit.h},12,GoldColor);
 }
 void Desktop::optionsRenderTests(const std::filesystem::path&directory){
  auto check=[](bool ok,const char*message){if(!ok)throw std::runtime_error(message);};

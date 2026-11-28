@@ -5,16 +5,16 @@
 
 namespace h3 {
 namespace {
-constexpr SDL_Color Panel{67,46,35,255};
-constexpr SDL_Color Inset{36,27,23,255};
-constexpr SDL_Color Row{46,33,27,255};
-constexpr SDL_Color Edge{114,83,56,255};
-constexpr SDL_Color Brass{187,147,88,255};
-constexpr SDL_Color GoldColor{243,222,177,255};
-constexpr SDL_Color Muted{204,181,150,255};
-constexpr SDL_Color Acting{151,212,193,255};
-constexpr SDL_Color Friendly{53,73,75,255};
-constexpr SDL_Color Hostile{101,53,44,255};
+constexpr SDL_Color Panel{27,39,62,255};
+constexpr SDL_Color Inset{16,25,44,255};
+constexpr SDL_Color Row{33,46,72,255};
+constexpr SDL_Color Edge{76,89,113,255};
+constexpr SDL_Color Brass{172,140,80,255};
+constexpr SDL_Color GoldColor{236,213,130,255};
+constexpr SDL_Color Muted{201,190,161,255};
+constexpr SDL_Color Acting{185,211,242,255};
+constexpr SDL_Color Friendly{44,65,105,255};
+constexpr SDL_Color Hostile{100,49,51,255};
 
 enum class TurnKind { Main, Morale, Wait, Deployment };
 
@@ -79,12 +79,11 @@ const char* turnLabel(TurnKind kind){
 }
 
 void Desktop::battleTurnOrder(const Battle& battle,SDL_Rect area){
- uiSurface(area,UiMaterial::Leather);
- outline(area,Edge);
+ box(area,Panel);
+ outline(area,Brass);
  const SDL_Rect track{area.x+4,area.y+4,area.w-8,area.h-8};
  box(track,Inset);
- outline(track,{82,58,42,255});
- box({track.x,track.y+track.h-2,track.w,1},Edge);
+ outline(track,Edge);
  const bool busy=battleMotion_.active();
  const int activeId=actingStack(battle);
  if(inspectedBattleStack_>=0&&!livingStack(battle,inspectedBattleStack_))inspectedBattleStack_=-1;
@@ -137,8 +136,8 @@ void Desktop::battleTurnOrder(const Battle& battle,SDL_Rect area){
 }
 
 void Desktop::battleInspector(const Battle& battle,const CombatStack* hovered,SDL_Rect area){
- uiSurface(area,UiMaterial::Leather);
- outline(area,Edge);
+ box(area,Panel);
+ outline(area,Brass);
  constexpr int padding=5;
  const int x=area.x+padding,width=area.w-2*padding;
  int y=area.y+padding;
@@ -224,7 +223,7 @@ void Desktop::battleInspector(const Battle& battle,const CombatStack* hovered,SD
   const int innerWidth=width-8;
   const int fill=maximum>0?int(std::clamp<int64_t>(stack->hp,0,maximum)*innerWidth/maximum):0;
   const SDL_Color health=stack->hp*4LL<=maximum?SDL_Color{199,105,76,255}:
-                         stack->hp*2LL<=maximum?SDL_Color{207,156,88,255}:Acting;
+                         stack->hp*2LL<=maximum?SDL_Color{207,156,88,255}:SDL_Color{95,159,108,255};
   box({x+3,y,width-6,6},Row);
   outline({x+3,y,width-6,6},Edge);
   if(fill>0)box({x+4,y+1,fill,4},health);

@@ -6,71 +6,10 @@
 
 namespace h3 {
 namespace {
-constexpr SDL_Color GoldColor{243,222,177,255},Bronze{187,147,88,255};
-constexpr SDL_Color BrassShadow{114,83,56,255},Well{35,26,22,255};
-constexpr SDL_Color Teal{151,212,193,255};
+constexpr SDL_Color GoldColor{236,213,130,255};
+constexpr SDL_Color FrameGold{172,140,80,255},FrameShadow{92,74,47,255};
+constexpr SDL_Color Panel{27,39,62,255},Recess{16,25,44,255};
 constexpr Point FieldOffset{82,88};
-
-void battleWash(SDL_Renderer* renderer,SDL_Rect rect,SDL_Color top,SDL_Color bottom){
- const float x=rect.x,y=rect.y,right=x+rect.w,bottomEdge=y+rect.h;
- const SDL_Vertex vertices[]={{{x,y},top,{}},{{right,y},top,{}},{{right,bottomEdge},bottom,{}},{{x,bottomEdge},bottom,{}}};
- constexpr int indices[]={0,1,2,0,2,3};
- SDL_RenderGeometry(renderer,nullptr,vertices,4,indices,6);
-}
-
-void battleHexWash(SDL_Renderer* renderer,Point top,SDL_Color fill,SDL_Color edge){
- constexpr SDL_Point corners[]={{22,1},{43,11},{43,40},{22,50},{1,40},{1,11}};
- SDL_Point rim[7]{};
- SDL_Vertex vertices[6]{};
- for(int i=0;i<6;++i){
-  rim[i]={top.x+corners[i].x,top.y+corners[i].y};
-  vertices[i]={{float(rim[i].x),float(rim[i].y)},fill,{}};
- }
- if(fill.a){
-  constexpr int triangles[]={0,1,2,0,2,3,0,3,4,0,4,5};
-  SDL_RenderGeometry(renderer,nullptr,vertices,6,triangles,12);
- }
- if(edge.a){
-  rim[6]=rim[0];
-  SDL_SetRenderDrawColor(renderer,edge.r,edge.g,edge.b,edge.a);
-  SDL_RenderDrawLines(renderer,rim,7);
- }
-}
-
-enum class CommandGlyph { Settings, Surrender, Retreat, Auto, Spellbook, Wait, Defend, Grid };
-
-void battleGlyph(SDL_Renderer* renderer,int x,int y,SDL_Color ink,CommandGlyph glyph){
- SDL_SetRenderDrawColor(renderer,ink.r,ink.g,ink.b,ink.a);
- auto line=[&](int x0,int y0,int x1,int y1){SDL_RenderDrawLine(renderer,x+x0,y+y0,x+x1,y+y1);};
- switch(glyph){
-  case CommandGlyph::Settings:
-   line(0,2,14,2);line(0,7,14,7);line(0,12,14,12);
-   line(4,0,4,4);line(10,5,10,9);line(6,10,6,14);
-   break;
-  case CommandGlyph::Surrender:
-   line(2,1,2,14);line(3,2,12,2);line(12,2,10,5);line(10,5,12,8);line(12,8,3,8);line(0,14,5,14);
-   break;
-  case CommandGlyph::Retreat:
-   line(6,1,12,1);line(12,1,12,13);line(6,13,12,13);line(1,7,9,7);line(1,7,4,4);line(1,7,4,10);
-   break;
-  case CommandGlyph::Auto:
-   line(1,2,1,12);line(1,2,8,7);line(8,7,1,12);line(8,2,14,7);line(14,7,8,12);
-   break;
-  case CommandGlyph::Spellbook:
-   line(1,3,6,3);line(6,3,7,5);line(7,5,9,3);line(9,3,14,3);line(14,3,14,11);
-   line(14,11,9,11);line(9,11,7,13);line(7,13,6,11);line(6,11,1,11);line(1,11,1,3);line(7,5,7,12);
-   break;
-  case CommandGlyph::Wait:
-   line(1,1,13,1);line(1,13,13,13);line(3,2,11,12);line(11,2,3,12);line(5,10,9,10);
-   break;
-  case CommandGlyph::Defend:
-   line(2,2,12,2);line(12,2,12,8);line(12,8,7,13);line(7,13,2,8);line(2,8,2,2);line(7,4,7,10);
-   break;
-  case CommandGlyph::Grid:
-   line(7,0,13,4);line(13,4,13,10);line(13,10,7,14);line(7,14,1,10);line(1,10,1,4);line(1,4,7,0);
-   break;
- }
-}
 }
 bool Desktop::tabletBattleLayout()const{return tabletFrontEnd_&&scene==Scene::Battle;}
 SDL_Rect Desktop::battleFieldRect()const{
@@ -94,12 +33,8 @@ void Desktop::battleCount(const CombatStack&stack,Point center){
  auto bounds=battleCountBounds(stack,center);
  Point p{bounds.x,bounds.y};
  SDL_Rect rect{p.x,p.y,bounds.w,11};
- if(tabletBattleLayout()){
-  const SDL_Color top=stack.team==0?SDL_Color{54,79,79,255}:SDL_Color{106,54,45,255};
-  battleWash(renderer_,rect,top,Well);
-  outline(rect,Bronze);
- }else art("assets/demo/pcx/cmnumwin.png",rect,{},false,false,false,ArtworkTint::BattleCount);
- centerText(std::to_string(stack.count),rect,9,tabletBattleLayout()?GoldColor:SDL_Color{255,255,255,255});
+ art("assets/demo/pcx/cmnumwin.png",rect,{},false,false,false,ArtworkTint::BattleCount);
+ centerText(std::to_string(stack.count),rect,9,{255,255,255,255});
  // Keep health separate from quantity, with a fixed battle-start capacity:
  // casualties must not reset the surviving stack to a full health bar.
  const int64_t maximum=int64_t(stack.initialCount)*Units[stack.unit].hp;
@@ -138,9 +73,11 @@ void Desktop::battle(){
  const SDL_Rect backdrop{0,0,size.x,size.y};
  if(battleBackdrop_.texture){
   SDL_RenderCopy(renderer_,battleBackdrop_.texture,nullptr,&backdrop);
-  box(backdrop,{16,10,8,132});
- }else battleWash(renderer_,backdrop,{43,33,29,255},{24,19,17,255});
- uiFrame(panelBounds,UiMaterial::Leather);
+  box(backdrop,{6,9,17,126});
+ }else box(backdrop,{11,16,28,255});
+ box(panelBounds,Panel);
+ outline(panelBounds,FrameGold);
+ outline({panelBounds.x+2,panelBounds.y+2,panelBounds.w-4,panelBounds.h-4},FrameShadow);
 
  const int w=int(std::lround(800*pixelScale_)),h=int(std::lround(600*pixelScale_));
  if(!battleCanvas_.texture||battleCanvas_.w!=w||battleCanvas_.h!=h){
@@ -164,8 +101,7 @@ void Desktop::battle(){
  SDL_RenderSetScale(renderer_,float(pixelScale_),float(pixelScale_));
  const SDL_Rect area{field.x,field.y,800,600};
  SDL_RenderCopy(renderer_,battleCanvas_.texture,nullptr,&area);
- outline({area.x-1,area.y-1,area.w+2,area.h+2},BrassShadow);
- box({area.x,area.y-1,area.w,1},Bronze);
+ outline({area.x-1,area.y-1,area.w+2,area.h+2},FrameGold);
  const Point offset{field.x,field.y};
  for(size_t i=first;i<buttons_.size();++i){
   auto& control=buttons_[i];
@@ -177,23 +113,13 @@ void Desktop::battle(){
 
  battleTurnOrder(*view,{field.x,panelBounds.y+5,800,78});
  battleInspector(*view,battleTargetAt(battleFieldPoint(pointer),true),{panelBounds.x+4,panelBounds.y+5,73,620});
- const SDL_Rect rail{field.x+808,field.y,62,556};
- uiSurface(rail,UiMaterial::Leather);
- outline(rail,BrassShadow);
- const SDL_Rect grid{rail.x+6,rail.y+8,50,40};
- uiControlFace(grid,settings_.battleGrid?UiMaterial::Indigo:UiMaterial::Leather,true);
- if(settings_.battleGrid)box({grid.x+3,grid.y+2,grid.w-6,1},Teal);
- battleGlyph(renderer_,grid.x+(grid.w-15)/2,grid.y+5,settings_.battleGrid?Teal:GoldColor,CommandGlyph::Grid);
- centerText(settings_.battleGrid?"网格 开":"网格 关",{grid.x,grid.y+21,grid.w,15},10,GoldColor);
+ const SDL_Rect grid{field.x+814,field.y+8,50,40};
+ box(grid,settings_.battleGrid?SDL_Color{44,59,89,255}:Recess);
+ outline(grid,settings_.battleGrid?FrameGold:FrameShadow);
+ centerText(settings_.battleGrid?"网格 开":"网格 关",grid,10,GoldColor);
  button(grid,"",[this]{
   settings_.battleGrid=!settings_.battleGrid;applyOptions();
  },true,true,"切换战场六边格显示（F6）");
- if(const auto* active=game.current();active&&active->team==0&&!battleMotion_.active()&&!autoCombat_){
-  const bool targeting=pendingSpell_>=0||pendingCreature_;
-  const SDL_Color tint=targeting?GoldColor:Teal;
-  battleHexWash(renderer_,{rail.x+9,rail.y+49},{tint.r,tint.g,tint.b,22},{tint.r,tint.g,tint.b,96});
-  centerText(targeting?"法术":"可达",{rail.x,rail.y+57,rail.w,35},10,tint);
- }
 }
 void Desktop::drawBattleField(const Battle& b,bool tablet){
  const bool busy=battleMotion_.active();
@@ -225,19 +151,9 @@ void Desktop::drawBattleField(const Battle& b,bool tablet){
   Point cell{x,y},top=battleHexTopLeft(cell);SDL_Rect rect{top.x,top.y,45,52};
   bool affected=std::find(area.begin(),area.end(),cell)!=area.end();
   bool reachable=false;if(!autoCombat_&&pendingSpell_<0&&active&&active->team==0&&!game.combatAt(cell)){auto distance=game.battlePath(*active,cell);if(b.tacticsTeam==0){auto cells=game.footprint(*active,cell);reachable=distance&&std::all_of(cells.begin(),cells.end(),[&](auto p){return p.x>=0&&p.x<b.tacticsRange;});}else reachable=distance&&*distance<=game.speed(*active);}
-  if(tablet){
-   const bool aimed=aim&&*aim==cell;
-   const SDL_Color fill=affected?SDL_Color{244,204,132,92}:reachable?SDL_Color{19,42,36,97}:SDL_Color{};
-   const SDL_Color edge=affected?SDL_Color{243,222,177,201}:
-                        aimed&&reachable?Teal:
-                        reachable?SDL_Color{151,212,193,110}:
-                        settings_.battleGrid?SDL_Color{20,16,12,110}:SDL_Color{};
-   if(fill.a||edge.a)battleHexWash(renderer_,top,fill,edge);
-  }else{
-   if(reachable||affected)art("assets/demo/battle-ui/cell-shadow.png",rect,{},false);
-   if(settings_.battleGrid)art("assets/demo/battle-ui/cell-grid.png",rect,{},false);
-  }
-  buttons_.push_back({rect,[this,cell]{battleCellAction(cell);},active&&active->team==0&&!autoCombat_,[cell](Point p){return battleHexAt(p)==cell;},pendingSpell_>=0?"选择"+Spells[pendingSpell_].name+"的施法目标；右键取消":"战场格：点击高亮格移动，点击敌军攻击"});
+  if(reachable||affected)art("assets/demo/battle-ui/cell-shadow.png",rect,{},false);
+  if(settings_.battleGrid)art("assets/demo/battle-ui/cell-grid.png",rect,{},false);
+  buttons_.push_back({rect,[this,cell]{battleCellAction(cell);},active&&active->team==0&&!autoCombat_,[cell](Point p){return battleHexAt(p)==cell;},pendingSpell_>=0?"选择"+Spells[pendingSpell_].name+"的施法目标；右键取消":"战场格：点击标示的格子移动，点击敌军攻击"});
  }
  for(const auto&o:b.obstacles)if((o.revealed&1)&&!o.cells.empty()){if(o.spell<0){auto at=battleHexCenter(o.anchor);if(demo_["def"].contains(o.asset)){const auto&f=demo_["def"][o.asset]["groups"]["0"][0];int w=f["canvas"][0],h=f["canvas"][1];frame(o.asset,0,0,{at.x-22,at.y-h+26,w,h});}continue;}std::string name=o.spell==Quicksand?"c17spe1.def":o.spell==LandMine?"c09spf1.def":o.spell==FireWall?"c07spf61.def":o.cells.size()==3?(o.team?"c15spe7.def":"c15spe10.def"):(o.team?"c15spe4.def":"c15spe1.def");auto draw=[&](Point p){auto at=battleHexCenter(p);int count=frameCount(name);int w=44,h=52;if(demo_["def"].contains(name)){const auto&f=demo_["def"][name]["groups"]["0"][0];w=f["canvas"][0];h=f["canvas"][1];}frame(name,0,count?int(animationTime_/100%count):0,{at.x-w/2,at.y-h+26,w,h});};if(o.spell==ForceField)draw(o.cells.front());else for(auto p:o.cells)draw(p);}
  std::vector<const CombatStack*> corpses,living;
@@ -268,12 +184,7 @@ void Desktop::drawBattleField(const Battle& b,bool tablet){
   frame(def.animation,0,effect.frame,{point.x-def.width/2,point.y-def.height,def.width,def.height});
  }
  SDL_RenderSetClipRect(renderer_,nullptr);
- if(tablet){
-  uiSurface({0,556,800,44},UiMaterial::Leather);
-  box({0,556,800,1},Bronze);
-  box({0,558,800,1},Well);
- }
- else originalImage("cbar.pcx",{0,556,800,44});
+ originalImage("cbar.pcx",{0,556,800,44});
  std::string message=battleMotion_.damageMessage().empty()?(b.log.empty()?"":b.log.back()):battleMotion_.damageMessage();
  if(pendingSpell_>=0)message=(pendingSpell_==Sacrifice?(sacrificeTarget_<0?"选择复生目标：":"选择牺牲部队："):"选择目标：")+Spells[pendingSpell_].name;
  else if(toastUntil_>SDL_GetTicks64()&&!toast_.empty())message=toast_;
@@ -284,67 +195,31 @@ void Desktop::drawBattleField(const Battle& b,bool tablet){
  }
  bool own=active&&active->team==0&&!autoCombat_;
  bool showCreatureCast=own&&b.tacticsTeam<0&&!b.noMagic&&game.creatureCastingSpell(*active)>=0;
- if(tablet){
-  const SDL_Rect status{209,561,showCreatureCast?304:431,36};
-  battleWash(renderer_,status,Well,{48,34,27,255});
-  outline(status,BrassShadow);
-  box({status.x+2,status.y+5,2,status.h-10},pendingSpell_>=0?Teal:Bronze);
-  SDL_RenderSetClipRect(renderer_,&status);
-  text(message,status.x+10,status.y+7,11,GoldColor,status.w-20);
-  SDL_RenderSetClipRect(renderer_,nullptr);
- }else text(message,216,569,10,GoldColor,showCreatureCast?295:394);
- auto tabletCommand=[&](SDL_Rect r,CommandGlyph glyph,const char* label,std::function<void()> action,
-                        bool enabled,const std::string& hint,bool selected=false){
-  const bool pressed=enabled&&mouseLeftDown_&&pressedScene_==scene&&pressedButton_==int(buttons_.size());
-  const SDL_Color ink=enabled?GoldColor:SDL_Color{169,145,119,255};
-  uiControlFace(r,selected?UiMaterial::Garnet:UiMaterial::Leather,enabled);
-  if(enabled&&selected)box({r.x+3,r.y+2,r.w-6,1},Teal);
-  if(r.w<70){
-   battleGlyph(renderer_,r.x+(r.w-15)/2,r.y+4+(pressed?1:0),ink,glyph);
-   centerText(label,{r.x,r.y+19+(pressed?1:0),r.w,16},10,ink);
-  }else{
-   battleGlyph(renderer_,r.x+11,r.y+(r.h-15)/2+(pressed?1:0),ink,glyph);
-   centerText(label,{r.x+26,r.y+(pressed?1:0),r.w-36,r.h},12,ink);
-  }
-  button(r,"",std::move(action),enabled,true,hint);
- };
+ const SDL_Rect status{213,561,showCreatureCast?302:405,35};
+ if(tablet)SDL_RenderSetClipRect(renderer_,&status);
+ text(message,216,569,10,GoldColor,showCreatureCast?295:394);
+ if(tablet)SDL_RenderSetClipRect(renderer_,nullptr);
  if(b.tacticsTeam>=0){
-  if(tablet){
-   tabletCommand({3,561,198,36},CommandGlyph::Retreat,"下一支部队",[this]{
-    battleAction([this]{return game.act("next-tactics");});
-   },own,"选择下一支可以布阵的己方部队");
-   tabletCommand({599,561,198,36},CommandGlyph::Auto,"开始战斗",[this]{
-    battleAction([this]{return game.act("end-tactics");});
-   },own,"完成战术布阵，开始第一轮战斗（Enter）",true);
-   return;
-  }
-  originalButton({599,561,198,36},"icm012.def",0,[this]{battleAction([this]{return game.act("end-tactics");});},own,2,"完成战术布阵，开始第一轮战斗（Enter）");
-  originalButton({3,561,198,36},"icm011.def",0,[this]{battleAction([this]{return game.act("next-tactics");});},own,2,"选择下一支可以布阵的己方部队");
+  const auto next=[&]{originalButton({3,561,198,36},"icm011.def",0,[this]{battleAction([this]{return game.act("next-tactics");});},own,2,"选择下一支可以布阵的己方部队");};
+  const auto start=[&]{originalButton({599,561,198,36},"icm012.def",0,[this]{battleAction([this]{return game.act("end-tactics");});},own,2,"完成战术布阵，开始第一轮战斗（Enter）");};
+  if(tablet){next();start();}
+  else{start();next();}
   box({9,566,186,26},{70,48,24,255});centerText("下一支部队",{9,566,186,26},16,GoldColor);box({605,566,186,26},{70,48,24,255});centerText("开始战斗",{605,566,186,26},16,GoldColor);
   return;
  }
- auto command=[&](int x,const char* image,CommandGlyph glyph,const char* label,
-                  std::function<void()> action,bool enabled=true,int disabled=-1,bool selected=false){
-  const SDL_Rect r{x,561,48,36};
-  if(tablet)tabletCommand(r,glyph,label,std::move(action),enabled,originalButtonHint(image,0),selected);
-  else originalButton(r,image,0,std::move(action),enabled,disabled);
- };
- command(3,"icm003.def",CommandGlyph::Settings,"设置",[this]{openOptions();});
- command(54,"icm001.def",CommandGlyph::Surrender,"投降",[this]{battleExitSurrender_=true;scene=Scene::BattleExit;},own&&game.canLeaveBattle(true),2);
- command(105,"icm002.def",CommandGlyph::Retreat,"撤退",[this]{battleExitSurrender_=false;scene=Scene::BattleExit;},own&&game.canLeaveBattle(false),2);
- command(156,"icm004.def",CommandGlyph::Auto,autoCombat_?"停止":"自动",[this]{autoCombat_=!autoCombat_;pendingSpell_=sacrificeTarget_=-1;nextAI_=0;},true,-1,autoCombat_);
- if(!tablet&&autoCombat_)frame("icm004.def",0,1,{156,561,48,36});
+ originalButton({3,561,48,36},"icm003.def",0,[this]{openOptions();});
+ originalButton({54,561,48,36},"icm001.def",0,[this]{battleExitSurrender_=true;scene=Scene::BattleExit;},own&&game.canLeaveBattle(true),2);
+ originalButton({105,561,48,36},"icm002.def",0,[this]{battleExitSurrender_=false;scene=Scene::BattleExit;},own&&game.canLeaveBattle(false),2);
+ originalButton({156,561,48,36},"icm004.def",0,[this]{autoCombat_=!autoCombat_;pendingSpell_=sacrificeTarget_=-1;nextAI_=0;});
+ if(autoCombat_)frame("icm004.def",0,1,{156,561,48,36});
  if(showCreatureCast){
-  const SDL_Rect bounds{520,561,119,36};
-  const char* label=pendingCreature_?"取消生物施法":"生物施法";
-  const std::string hint="生物能力使用自身次数，消耗本支部队行动；不消耗英雄魔法值。";
-  auto toggle=[this]{pendingCreature_=!pendingCreature_;pendingSpell_=-1;};
-  if(tablet)tabletCommand(bounds,CommandGlyph::Spellbook,label,toggle,true,hint,pendingCreature_);
-  else button(bounds,label,toggle,true,false,hint);
+  button({520,561,119,36},pendingCreature_?"取消生物施法":"生物施法",
+         [this]{pendingCreature_=!pendingCreature_;pendingSpell_=-1;},
+         true,false,"生物能力使用自身次数，消耗本支部队行动；不消耗英雄魔法值。");
  }
- command(645,"icm005.def",CommandGlyph::Spellbook,"魔法",[this]{openSpellbook();},own&&b.tacticsTeam<0&&!b.noMagic&&game.hero.spellbook,2,pendingSpell_>=0);
- command(696,"icm006.def",CommandGlyph::Wait,"等待",[this]{battleAction([this]{return game.act("wait");});},own&&b.tacticsTeam<0&&!active->waited&&!b.waitPhase&&!b.moralePhase,2);
- command(747,"icm007.def",CommandGlyph::Defend,"防御",[this]{battleAction([this]{return game.act(game.battle->tacticsTeam>=0?"end-tactics":"defend");});},own,2);
+ originalButton({645,561,48,36},"icm005.def",0,[this]{openSpellbook();},own&&!b.noMagic&&game.hero.spellbook,2);
+ originalButton({696,561,48,36},"icm006.def",0,[this]{battleAction([this]{return game.act("wait");});},own&&!active->waited&&!b.waitPhase&&!b.moralePhase,2);
+ originalButton({747,561,48,36},"icm007.def",0,[this]{battleAction([this]{return game.act(game.battle->tacticsTeam>=0?"end-tactics":"defend");});},own,2);
 }
 void Desktop::battleRenderTests(const std::filesystem::path&directory){
  auto check=[](bool ok,const char*message){if(!ok)throw std::runtime_error(message);};

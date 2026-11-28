@@ -85,13 +85,8 @@ private:
  void menuLoad();void openMenuLoad();void openSaveList(bool fromMode=false);void closeMenuLoad();void loadSelectedSave();
  void selectSaveEntry(int);
  void menuSave();void openMenuSave();void saveNamed();void insertSaveText(const std::string&);void saveManually();
- enum class UiMaterial { Leather, Indigo, Recess, Garnet, Brass };
- void uiSurface(SDL_Rect, UiMaterial);
- void uiFrame(SDL_Rect, UiMaterial);
- void uiControlFace(SDL_Rect, UiMaterial, bool enabled);
- void uiControl(SDL_Rect, const std::string&, std::function<void()>, UiMaterial, bool enabled=true, const std::string& hint={});
  enum class SaveIcon { Folder, Disk, Back, Map, Trophy, Info, Exit };
- void saveControl(SDL_Rect, const char*, SaveIcon, std::function<void()>, bool enabled=true, const std::string& hint={}, UiMaterial=UiMaterial::Leather);
+ void saveControl(SDL_Rect, const char*, SaveIcon, std::function<void()>, bool enabled=true, const std::string& hint={});
  void loadSave(const std::filesystem::path&,const std::string&);
  int treasureSelection_=-1;
  int loadingSteps_=0;void loading();void showLoading(int completed);
