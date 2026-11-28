@@ -18,7 +18,22 @@ constexpr int MaxCompositeScale=4;
 constexpr size_t MaxTextureBytes=64*1024*1024;
 }
 int Desktop::fontKey(int size)const{return std::max(8,int(std::lround(size*pixelScale_)))*4+(settings_.hdArtwork?1:0)+(settings_.hdArtwork&&size>=18?2:0);}
-TTF_Font*Desktop::font(int size){int key=fontKey(size);if(!fonts_.contains(key)){auto*face=TTF_OpenFont((settings_.hdArtwork&&size>=18?titleFontPath_:fontPath_).c_str(),std::max(8,int(std::lround(size*pixelScale_))));if(!face)throw std::runtime_error(TTF_GetError());TTF_SetFontHinting(face,settings_.hdArtwork?TTF_HINTING_LIGHT:TTF_HINTING_NORMAL);fonts_[key]=face;}return fonts_[key];}
+TTF_Font*Desktop::font(int size){
+ const int key=fontKey(size);
+ if(const auto cached=fonts_.find(key);cached!=fonts_.end())return cached->second;
+ const auto& path=settings_.hdArtwork&&size>=18?titleFontPath_:fontPath_;
+ const int pixels=std::max(8,int(std::lround(size*pixelScale_)));
+ // FreeType uses the high bits of the face index for a named instance.
+ // The bundled Noto Sans SC defaults to Thin. Its fourth instance is Regular.
+ constexpr long notoRegular=4L<<16;
+ const long instance=std::string_view(path).ends_with("/NotoSansSC.ttf")?notoRegular:0;
+ auto*face=TTF_OpenFontIndex(path.c_str(),pixels,instance);
+ if(!face&&instance)face=TTF_OpenFont(path.c_str(),pixels);
+ if(!face)throw std::runtime_error(TTF_GetError());
+ TTF_SetFontHinting(face,settings_.hdArtwork?TTF_HINTING_LIGHT:TTF_HINTING_NORMAL);
+ fonts_[key]=face;
+ return face;
+}
 void Desktop::clearArtworkCache(){for(auto&[key,item]:enhanced_)SDL_DestroyTexture(item.texture);for(auto&[key,item]:artSources_)SDL_FreeSurface(item.surface);enhanced_.clear();artSources_.clear();redrawnMeshes_.clear();enhancedBytes_=sourceBytes_=0;}
 bool Desktop::redrawnBattle(const Battle& battle){
  redrawnBattleDrawn_=battle.terrain==Terrain::Grass&&redrawnBackground("battle.grass",{0,0,800,556});
@@ -317,7 +332,24 @@ void Desktop::graphicsRenderTests(const std::filesystem::path&directory){
   check(transparent&&covered,"HD building source is not an alpha cutout");buildingAudit.push_back({{"animation",name},{"file",asset["file"]},{"nativePixels",{w,h}},{"logicalCanvas",asset["canvas"]},{"transparentTexels",transparent},{"coveredTexels",covered},{"lowAlphaRedYellowTexelsBefore",beforeMatte},{"lowAlphaRedYellowTexelsAfter",afterMatte},{"alphaUnchanged",true}});
  }
  std::ofstream(directory/"hd-buildings-audit.json")<<buildingAudit.dump(2)<<'\n';
- auto state=game.toJson();openOptions();render();click({330,293},false);check(!settings_.hdArtwork&&game.toJson()==state,"Classic quality option changed gameplay");render();click({230,293},false);check(settings_.hdArtwork&&game.toJson()==state,"HD quality option changed gameplay");ClientSettings saved;std::string error;check(saved.load(saveDir_/"client-options.json",error)&&saved.hdArtwork,"HD quality option did not persist");key(SDLK_ESCAPE,KMOD_NONE);
+ const auto state=game.toJson();
+ openOptions();
+ auto chooseQuality=[&](std::string_view hint){
+  render();
+  const auto control=std::find_if(buttons_.begin(),buttons_.end(),[hint](const Button& b){
+   return b.enabled&&b.hint==hint;
+  });
+  check(control!=buttons_.end(),"Graphics quality control is unavailable");
+  const auto r=control->rect;
+  click({r.x+r.w/2,r.y+r.h/2},false);
+ };
+ chooseQuality("经典像素（F7 切换）");
+ check(!settings_.hdArtwork&&game.toJson()==state,"Classic quality option changed gameplay");
+ chooseQuality("高清重绘（F7 切换）");
+ check(settings_.hdArtwork&&game.toJson()==state,"HD quality option changed gameplay");
+ ClientSettings saved;std::string error;
+ check(saved.load(saveDir_/"client-options.json",error)&&saved.hdArtwork,"HD quality option did not persist");
+ key(SDLK_ESCAPE,KMOD_NONE);
  game.resources[Gold]=12345;check(game.save(saveDir_/"autosave.json",error),"Preview autosave could not persist");game=Game::create();key(SDLK_l,KMOD_SHIFT);check(game.resources[Gold]==12345,"Shift L did not select the autosave");
  townArtworkRenderTests(directory);
  SDL_SetWindowSize(window_,width,height);game=Game::create();scene=Scene::Town;settings_.hdArtwork=true;fixedAnimationTime_=0;toastUntil_=0;

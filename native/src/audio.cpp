@@ -12,11 +12,26 @@ bool ClientSettings::load(const std::filesystem::path&path,std::string&error){
   std::ifstream input(path);auto j=nlohmann::json::parse(input);if(j.at("version")!=1||!j.at("music").is_number_integer()||!j.at("effects").is_number_integer()||!j.at("muted").is_boolean())throw std::runtime_error("Invalid audio options");
   for(const auto&[name,limit]:std::array<std::pair<const char*,int>,4>{{{"music",9},{"effects",9},{"heroSpeed",3},{"scrollSpeed",2}}})if(j.contains(name)&&(!j[name].is_number_integer()||j[name]<0||j[name]>limit))throw std::runtime_error("Invalid client option value");
   ClientSettings candidate{j.at("music").get<int>(),j.at("effects").get<int>(),j.at("muted").get<bool>()};candidate.heroSpeed=j.value("heroSpeed",3);candidate.scrollSpeed=j.value("scrollSpeed",1);candidate.showPath=j.value("showPath",true);candidate.townOutlines=j.value("townOutlines",true);candidate.battleGrid=j.value("battleGrid",true);candidate.hdArtwork=j.value("hdArtwork",true);
+  candidate.battleReachable=j.value("battleReachable",true);
+  candidate.battleHealthBars=j.value("battleHealthBars",true);
+  candidate.battleTurnOrderVisible=j.value("battleTurnOrderVisible",true);
   if(candidate.music<0||candidate.music>9||candidate.effects<0||candidate.effects>9||candidate.heroSpeed<0||candidate.heroSpeed>3||candidate.scrollSpeed<0||candidate.scrollSpeed>2)throw std::runtime_error("Invalid client options");*this=candidate;return true;
  }catch(const std::exception&e){error=e.what();return false;}
 }
 bool ClientSettings::save(const std::filesystem::path&path,std::string&error)const{
- try{if(music<0||music>9||effects<0||effects>9||heroSpeed<0||heroSpeed>3||scrollSpeed<0||scrollSpeed>2)throw std::runtime_error("Invalid client options");if(!path.parent_path().empty())std::filesystem::create_directories(path.parent_path());auto temporary=path;temporary+=".tmp";std::ofstream output(temporary);output<<nlohmann::json{{"version",1},{"music",music},{"effects",effects},{"muted",muted},{"heroSpeed",heroSpeed},{"scrollSpeed",scrollSpeed},{"showPath",showPath},{"townOutlines",townOutlines},{"battleGrid",battleGrid},{"hdArtwork",hdArtwork}}.dump(2)<<'\n';output.close();if(!output)throw std::runtime_error("Audio options write failed");std::filesystem::rename(temporary,path);return true;
+ try{
+  if(music<0||music>9||effects<0||effects>9||heroSpeed<0||heroSpeed>3||scrollSpeed<0||scrollSpeed>2)throw std::runtime_error("Invalid client options");
+  if(!path.parent_path().empty())std::filesystem::create_directories(path.parent_path());
+  auto temporary=path;temporary+=".tmp";
+  std::ofstream output(temporary);
+  output<<nlohmann::json{{"version",1},{"music",music},{"effects",effects},{"muted",muted},
+                         {"heroSpeed",heroSpeed},{"scrollSpeed",scrollSpeed},{"showPath",showPath},
+                         {"townOutlines",townOutlines},{"battleGrid",battleGrid},{"hdArtwork",hdArtwork},
+                         {"battleReachable",battleReachable},{"battleHealthBars",battleHealthBars},
+                         {"battleTurnOrderVisible",battleTurnOrderVisible}}.dump(2)<<'\n';
+  output.close();
+  if(!output)throw std::runtime_error("Audio options write failed");
+  std::filesystem::rename(temporary,path);return true;
  }catch(const std::exception&e){error=e.what();return false;}
 }
 AudioEngine::AudioEngine(std::filesystem::path root,bool device):root_(std::move(root)){

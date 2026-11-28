@@ -8,13 +8,31 @@
 namespace h3 {
 namespace {
 constexpr SDL_Color GoldColor{236,213,130,255},Muted{189,171,135,255};
-constexpr SDL_Color Bronze{185,145,74,255},DarkBronze{104,78,52,255};
-constexpr SDL_Color Inset{47,38,30,255},DeepInset{36,28,23,255},Selected{97,65,36,255};
+constexpr SDL_Color Bronze{185,145,74,255},PanelEdge{81,93,131,255};
+constexpr SDL_Color Indigo{31,44,78,255},Inset{27,40,74,255},DeepInset{20,32,60,255},Selected{61,80,125,255};
+constexpr SDL_Color ListInk{225,228,235,255},ListMuted{171,183,209,255};
 constexpr const char* SeatNames[]={"红","蓝","褐","绿","橙","紫","青","粉"};
 constexpr SDL_Color SeatColors[]={{178,62,55,255},{72,121,204,255},{160,127,89,255},{70,151,84,255},
                                  {202,117,59,255},{137,90,168,255},{57,151,152,255},{188,105,144,255}};
 bool contains(SDL_Rect r,Point p){return p.x>=r.x&&p.y>=r.y&&p.x<r.x+r.w&&p.y<r.y+r.h;}
 std::string shortened(const std::string&s,size_t count){size_t glyphs=0;for(size_t i=0;i<s.size();++i)if((static_cast<unsigned char>(s[i])&0xc0)!=0x80&&glyphs++==count)return s.substr(0,i)+"…";return s;}
+int mapSize(const nlohmann::json& entry){
+ const int extent=std::max(entry["width"].get<int>(),entry["height"].get<int>());
+ return 36*((std::clamp(extent,1,144)+35)/36);
+}
+std::string mapSizeName(int tiles){
+ switch(tiles){
+  case 0:return "全部";
+  case 36:return "小";
+  case 72:return "中";
+  case 108:return "大";
+  case 144:return "特大";
+  default:return std::to_string(tiles);
+ }
+}
+std::string mapDimensions(const nlohmann::json& entry){
+ return std::to_string(entry["width"].get<int>())+"×"+std::to_string(entry["height"].get<int>());
+}
 std::string scenarioVictory(const nlohmann::json& rule){
  const auto details=rule.value("details",nlohmann::json::object());
  const int type=rule.value("type",255);
@@ -43,10 +61,41 @@ std::string scenarioLoss(const nlohmann::json& rule){
  }
 }
 }
+std::vector<int> Desktop::matchingMaps()const{
+ std::vector<int> result;
+ const auto& entries=mapLibrary_["entries"];
+ for(int i=0;i<int(entries.size());++i)if(!mapSizeFilter_||mapSize(entries[i])==mapSizeFilter_)result.push_back(i);
+ return result;
+}
+void Desktop::scrollMapList(int rows){
+ const int last=std::max(0,int(matchingMaps().size())-MapListRows);
+ mapListOffset_=std::clamp(mapListOffset_+rows,0,last);
+ focus_=-1;
+}
+void Desktop::moveMapSelection(int steps){
+ const auto matches=matchingMaps();
+ if(matches.empty())return;
+ const auto current=std::find(matches.begin(),matches.end(),selectedMap_);
+ const int position=current==matches.end()?0:int(current-matches.begin());
+ selectMap(matches[std::clamp(position+steps,0,int(matches.size())-1)]);
+}
+void Desktop::revealMapSelection(){
+ auto matches=matchingMaps();
+ auto current=std::find(matches.begin(),matches.end(),selectedMap_);
+ if(current==matches.end()){
+  mapSizeFilter_=0;
+  matches=matchingMaps();
+  current=std::find(matches.begin(),matches.end(),selectedMap_);
+ }
+ scrollMapList(0);
+ const int position=int(current-matches.begin());
+ if(position<mapListOffset_)mapListOffset_=position;
+ else if(position>=mapListOffset_+MapListRows)mapListOffset_=position-MapListRows+1;
+}
 void Desktop::selectMap(int index){
  const int selected=std::clamp(index,0,int(mapLibrary_["entries"].size())-1);
  if(selected!=selectedMap_){scenarioHero_=-1;scenarioVideoPreset_=false;mapLevel_=0;selectedMap_=selected;}
- mapPage_=selectedMap_/6;focus_=-1;
+ revealMapSelection();
 }
 void Desktop::selectScenarioFaction(int faction){
  if(faction<0||faction>=FactionCount||faction==scenarioFaction_)return;
@@ -158,7 +207,7 @@ void Desktop::scenario(){
  const char*levels[]={"简单 · 50%","普通 · 100%","困难 · 130%","专家 · 160%","不可能 · 200%"};
  if(selectedMap_==0)centerText("难度 · 练习地图固定",{525,551,225,27},12,Muted);
  else button({525,551,225,27},"难度："+std::string(levels[scenarioVideoPreset_?4:scenarioDifficulty_]),[this]{scenarioVideoPreset_=false;scenarioDifficulty_=(scenarioDifficulty_+1)%5;},true,false,"切换五档难度；开局资源和电脑收入随难度变化");
- button({35,551,220,27},"选择场景",[this]{mapsFromMenu_=mapsAdvanced_=false;scene=Scene::Maps;mapPage_=selectedMap_/6;focus_=-1;},true,false,"打开场景列表");
+ button({35,551,220,27},"选择场景",[this]{mapsFromMenu_=mapsAdvanced_=false;scene=Scene::Maps;revealMapSelection();},true,false,"打开场景列表");
 }
 void Desktop::mapOpeningOptions(){
  const auto& entry=mapLibrary_["entries"][selectedMap_];
@@ -175,7 +224,7 @@ void Desktop::mapOpeningOptions(){
    const bool enabled=setup.allowedFactions[faction];
    const bool selected=faction==opening->townFaction&&enabled;
    box(choice,selected?Selected:enabled?Inset:DeepInset);
-   outline(choice,selected?GoldColor:DarkBronze);
+   outline(choice,selected?GoldColor:PanelEdge);
    if(selected)box({choice.x+1,choice.y+1,choice.w-2,3},Bronze);
    centerText(Factions[faction].name,choice,13,selected?GoldColor:enabled?Muted:SDL_Color{130,111,86,255});
    button(choice,Factions[faction].name,[this,faction]{selectScenarioFaction(faction);},enabled,true,
@@ -191,7 +240,7 @@ void Desktop::mapOpeningOptions(){
    centerText(faction.name+" · 地图指定",{33,256,316,29},14,GoldColor);
   }else centerText("没有起始城镇",townCard,14,Muted);
  }
- box({28,332,326,1},DarkBronze);
+ box({28,332,326,1},PanelEdge);
  text("起始英雄",34,345,15,GoldColor);
  const bool videoMap=entry["id"]=="dead-and-buried-1";
  scenarioHeroOption({28,377,326,37},*opening,videoMap);
@@ -203,7 +252,7 @@ void Desktop::mapOpeningOptions(){
  for(int player=0;player<8;++player)if(setup.activeSlots[player]){
   const SDL_Rect marker{34+(seat%4)*81,496+(seat/4)*19,75,17};
   box(marker,Inset);
-  outline(marker,player==setup.player?Bronze:DarkBronze);
+  outline(marker,player==setup.player?Bronze:PanelEdge);
   box({marker.x+5,marker.y+4,9,9},SeatColors[player]);
   centerText(std::string(SeatNames[player])+(player==setup.player?" · 你":" · 电脑"),
              {marker.x+17,marker.y,marker.w-19,marker.h},10,player==setup.player?GoldColor:Muted);
@@ -220,58 +269,106 @@ void Desktop::leaveMapLibrary(){
  focus_=-1;
 }
 void Desktop::mapLibrary(){
- box({0,0,800,600},{35,29,27,255});
+ box({0,0,800,600},{28,25,30,255});
  frontBackdropDrawn_=true;
- panel({18,15,356,521});
- panel({389,15,393,521});
- panel({18,542,764,43});
- text(mapsAdvanced_?"高级选项":"选择场景",34,26,20,GoldColor);
- text("场景资料",414,29,17,GoldColor);
- box({28,53,332,1},DarkBronze);
- box({409,53,353,1},DarkBronze);
- button({688,20,76,30},"返回",[this]{leaveMapLibrary();});
- const auto&entries=mapLibrary_["entries"];
+ const SDL_Rect frame{16,14,768,570};
+ box(frame,Indigo);outline(frame,Bronze);
+ outline({frame.x+3,frame.y+3,frame.w-6,frame.h-6},PanelEdge);
+ const SDL_Rect catalog{22,21,350,513},details{382,21,395,513};
+ box(catalog,Inset);outline(catalog,PanelEdge);
+ box(details,Inset);outline(details,PanelEdge);
+ const auto keycap=[this](SDL_Rect r,const std::string& label,std::function<void()> action,
+                          bool enabled=true,bool selected=false,bool primary=false,const std::string& hint={}){
+  box(r,!enabled?DeepInset:primary?SDL_Color{213,181,114,255}:selected?Selected:Indigo);
+  outline(r,enabled&&(selected||primary||contains(r,{mouseX_,mouseY_}))?GoldColor:PanelEdge);
+  centerText(label,r,primary?16:12,!enabled?ListMuted:primary?DeepInset:selected?GoldColor:ListInk);
+  button(r,label,std::move(action),enabled,true,hint);
+ };
+ text(mapsAdvanced_?"高级选项":"选择场景",34,27,19,GoldColor);
+ text("场景资料",402,28,17,GoldColor);
+ keycap({690,22,74,28},"返回",[this]{leaveMapLibrary();});
+ box({28,52,334,1},PanelEdge);
+ box({393,52,373,1},PanelEdge);
+ const auto& entries=mapLibrary_["entries"];
  if(mapsAdvanced_)mapOpeningOptions();
  else{
-  rightText(std::to_string(entries.size())+" 个场景",{235,24,120,27},12,Muted);
-  text("场景名称",34,61,12,Muted);rightText("地图尺寸",{282,54,74,24},12,Muted);
-  box({28,78,332,1},Bronze);
-  const int pages=(int(entries.size())+5)/6;
-  for(int row=0;row<6;++row){
-   int index=mapPage_*6+row;if(index>=int(entries.size()))break;const auto&item=entries[index];
-   SDL_Rect r{28,82+row*58,332,53};
-   const bool selected=index==selectedMap_;
-   const auto name=item["title"].get<std::string>();
-   const auto variant=item["variant"].get<std::string>();
-   const bool showVariant=!variant.empty()&&variant!=name;
-   box(r,selected?Selected:row%2?Inset:DeepInset);
-   box({r.x,r.y+r.h-1,r.w,1},DarkBronze);
-   if(selected){outline(r,GoldColor);box({r.x,r.y,3,r.h},GoldColor);}
-   text(shortened(name,24),r.x+11,r.y+(showVariant?7:16),14,GoldColor,228);
-   if(showVariant)text(shortened(variant,29),r.x+11,r.y+31,11,Muted,223);
-   rightText(std::to_string(item["width"].get<int>())+"×"+std::to_string(item["height"].get<int>()),
-             {r.x+246,r.y,74,r.h},12,selected?GoldColor:Muted);
-   button(r,"",[this,index]{selectMap(index);},true,true,name);
+  std::vector<int> sizes{0};
+  for(const auto& entry:entries)sizes.push_back(mapSize(entry));
+  std::sort(sizes.begin(),sizes.end());
+  sizes.erase(std::unique(sizes.begin(),sizes.end()),sizes.end());
+  const int filterWidth=std::min(68,334/int(sizes.size())-4);
+  for(int column=0;column<int(sizes.size());++column){
+   const int size=sizes[column];
+   const SDL_Rect r{28+column*(filterWidth+6),58,filterWidth,24};
+   keycap(r,mapSizeName(size),[this,size]{
+    if(size==mapSizeFilter_)return;
+    mapSizeFilter_=size;
+    mapListOffset_=0;
+    const auto matches=matchingMaps();
+    if(!matches.empty()&&std::find(matches.begin(),matches.end(),selectedMap_)==matches.end())
+     selectMap(matches.front());
+    else revealMapSelection();
+   },true,size==mapSizeFilter_,false,size?"筛选"+mapSizeName(size)+"型场景":"显示全部地图尺寸");
   }
-  box({28,438,332,1},DarkBronze);
-  button({35,445,103,37},"上一页",[this]{--mapPage_;focus_=-1;},mapPage_>0);
-  centerText(std::to_string(mapPage_+1)+" / "+std::to_string(pages),{141,445,105,37},13);
-  button({250,445,103,37},"下一页",[this]{++mapPage_;focus_=-1;},mapPage_+1<pages);
+  const auto matches=matchingMaps();
+  const int count=int(matches.size());
+  const int last=std::max(0,count-MapListRows);
+  mapListOffset_=std::clamp(mapListOffset_,0,last);
+  constexpr int rowHeight=MapListViewport.h/MapListRows;
+  constexpr SDL_Rect header{MapListViewport.x,86,MapListViewport.w,18};
+  box(header,Indigo);
+  text("场景名称",38,87,11,GoldColor);
+  centerText("尺寸",{260,86,61,18},11,GoldColor);
+  centerText("层",{322,86,34,18},11,GoldColor);
+  box(MapListViewport,DeepInset);
+  for(int row=0;row<MapListRows;++row){
+   const SDL_Rect r{MapListViewport.x,MapListViewport.y+row*rowHeight,MapListViewport.w,rowHeight};
+   box({r.x,r.y+r.h-1,r.w,1},PanelEdge);
+   if(mapListOffset_+row>=count)continue;
+   const int index=matches[mapListOffset_+row];
+   const auto& entry=entries[index];
+   const bool selected=index==selectedMap_;
+   box({r.x,r.y,r.w,r.h-1},selected?Selected:row%2?Inset:DeepInset);
+   if(selected)box({r.x,r.y,3,r.h-1},GoldColor);
+   const auto name=entry["title"].get<std::string>();
+   const auto variant=entry["variant"].get<std::string>();
+   const bool showVariant=!variant.empty()&&variant!=name;
+   const SDL_Rect nameCell{r.x+9,r.y+1,217,r.h-2};
+   SDL_RenderSetClipRect(renderer_,&nameCell);
+   text(shortened(name,19),nameCell.x,r.y+(showVariant?0:8),13,selected?GoldColor:ListInk);
+   if(showVariant)text(shortened(variant,27),nameCell.x,r.y+17,10,ListMuted);
+   SDL_RenderSetClipRect(renderer_,nullptr);
+   box({256,r.y,1,r.h-1},PanelEdge);
+   box({321,r.y,1,r.h-1},PanelEdge);
+   centerText(mapDimensions(entry),{257,r.y,64,r.h},11,ListInk);
+   centerText(entry["levels"].get<int>()==2?"2":"1",{322,r.y,34,r.h},11,ListMuted);
+   button(r,"",[this,index]{selectMap(index);},true,true,name+(showVariant?" · "+variant:"")+" · "+mapDimensions(entry));
+  }
+  const SDL_Rect track{359,104,6,MapListViewport.h};
+  box(track,DeepInset);
+  if(last){
+   const int thumb=std::max(16,track.h*MapListRows/count);
+   box({track.x,track.y+mapListOffset_*(track.h-thumb)/last,track.w,thumb},Bronze);
+  }
+  keycap({28,513,74,19},"向上",[this]{scrollMapList(-MapListRows);},mapListOffset_>0);
+  keycap({282,513,74,19},"向下",[this]{scrollMapList(MapListRows);},mapListOffset_<last);
+  centerText(count?std::to_string(mapListOffset_+1)+"–"+std::to_string(std::min(count,mapListOffset_+MapListRows))+" / "+std::to_string(count):"无匹配场景",
+             {110,513,165,19},11,ListMuted);
  }
- const auto&item=entries[selectedMap_];
+ const auto& item=entries[selectedMap_];
  const auto* opening=scenarioOpening();
- box({409,65,353,147},DeepInset);
- outline({409,65,353,147},DarkBronze);
- text(shortened(item["title"],25),421,80,17,GoldColor,183);
- text(std::to_string(item["width"].get<int>())+"×"+std::to_string(item["height"].get<int>())+" · "+(item["levels"].get<int>()==2?"双层":"单层"),421,134,12,Muted);
- text(shortened(item["author"],21),421,155,11,Muted,183);
- if(opening){
-  const auto& setup=opening->setup;
-  const auto seats=std::count(setup.activeSlots.begin(),setup.activeSlots.end(),true);
-  const auto humans=std::count(setup.humanSlots.begin(),setup.humanSlots.end(),true);
-  text("席位 "+std::to_string(seats)+" · 可由玩家控制 "+std::to_string(humans),421,180,11,Muted);
- }
- SDL_Rect preview{615,74,137,128};box(preview,{13,13,11,255});
+ const auto section=[this](SDL_Rect r){
+  box(r,DeepInset);outline(r,PanelEdge);
+ };
+ section({402,58,360,121});
+ text("场景名称",414,65,11,GoldColor);
+ const SDL_Rect titleClip{414,81,227,29};
+ SDL_RenderSetClipRect(renderer_,&titleClip);
+ text(shortened(item["title"],21),414,82,18,ListInk);
+ SDL_RenderSetClipRect(renderer_,nullptr);
+ text(mapDimensions(item)+" · "+(item["levels"].get<int>()==2?"双层":"单层"),414,116,12,ListMuted);
+ text(shortened(item["author"],24),414,139,11,ListMuted);
+ SDL_Rect preview{650,64,104,109};box(preview,{13,15,22,255});
  if(selectedMap_==0){
   static const auto practice=Game::create();
   const int tileSize=std::min(preview.w/MapW,preview.h/MapH);
@@ -281,80 +378,78 @@ void Desktop::mapLibrary(){
   const auto& previews=item["previews"];
   if(!previews.empty()){
    mapLevel_=std::clamp(mapLevel_,0,int(previews.size())-1);
-   const float scale=std::min(float(preview.w)/item["width"].get<int>(),float(preview.h)/item["height"].get<int>());
+   const float scale=std::min(float(preview.w-2)/item["width"].get<int>(),float(preview.h-2)/item["height"].get<int>());
    const int w=int(std::lround(item["width"].get<int>()*scale)),h=int(std::lround(item["height"].get<int>()*scale));
    art(previews[mapLevel_],{preview.x+(preview.w-w)/2,preview.y+(preview.h-h)/2,w,h},{},false);
   }
  }
- outline(preview,Bronze);
- const std::string description=item.value("description",std::string{});
- if(!description.empty()){
-  box({409,222,353,93},DeepInset);
-  outline({409,222,353,93},DarkBronze);
-  text("场景简报",421,232,13,GoldColor);
-  const SDL_Rect descriptionBounds{420,254,329,53};
-  SDL_RenderSetClipRect(renderer_,&descriptionBounds);
-  text(shortened(description,96),421,255,12,Muted,327);
-  SDL_RenderSetClipRect(renderer_,nullptr);
- }
+ outline(preview,PanelEdge);
+ section({402,185,360,99});
+ text("场景简报",414,192,13,GoldColor);
+ const SDL_Rect descriptionBounds{414,213,336,65};
+ SDL_RenderSetClipRect(renderer_,&descriptionBounds);
+ text(item.value("description",std::string{}),414,214,13,ListInk,335);
+ SDL_RenderSetClipRect(renderer_,nullptr);
+ section({402,291,360,81});
+ box({413,331,337,1},PanelEdge);
+ text("胜利",415,304,12,GoldColor);
+ text(opening?opening->victory:"待载入地图",472,304,12,ListInk,278);
+ text("失败",415,344,12,GoldColor);
+ text(opening?opening->loss:"待载入地图",472,344,12,ListInk,278);
+ section({402,379,360,51});
+ text("玩家席位",414,384,12,GoldColor);
  if(opening){
-  box({409,325,353,87},DeepInset);
-  outline({409,325,353,87},DarkBronze);
-  box({420,368,331,1},DarkBronze);
-  // A pennant and a split shield identify the two condition rows even in grayscale.
-  box({421,343,1,11},Bronze);
-  box({422,343,8,2},GoldColor);
-  box({422,345,7,1},GoldColor);
-  box({422,346,5,1},Bronze);
-  text("胜利",438,339,12,GoldColor);
-  text(opening->victory,478,339,12,Muted,272);
-  box({421,385,9,5},Bronze);
-  box({422,390,7,1},Bronze);
-  box({423,391,5,1},Bronze);
-  box({424,392,3,1},Bronze);
-  box({425,385,1,2},Inset);
-  box({424,387,1,2},Inset);
-  text("失败",438,381,12,GoldColor);
-  text(opening->loss,478,381,12,Muted,272);
- }
+  const auto& setup=opening->setup;
+  const auto seats=std::count(setup.activeSlots.begin(),setup.activeSlots.end(),true);
+  const auto humans=std::count(setup.humanSlots.begin(),setup.humanSlots.end(),true);
+  text(std::to_string(seats)+" 席 · 可选人类 "+std::to_string(humans),414,405,11,ListMuted);
+  int position=0;
+  for(int i=0;i<8;++i)if(setup.activeSlots[i]){
+   const SDL_Rect marker{561+position*23,394,20,24};
+   outline(marker,i==setup.player?GoldColor:PanelEdge);
+   box({marker.x+5,marker.y+4,10,8},SeatColors[i]);
+   centerText(i==setup.player?"你":SeatNames[i],{marker.x,marker.y+11,marker.w,13},9,ListInk);
+   ++position;
+  }
+ }else text("此场景未载入开局资料",414,405,11,ListMuted);
  for(int level=0;level<item["levels"].get<int>();++level){
-  const SDL_Rect layer{409+level*98,423,92,34};
-  const bool selected=level==mapLevel_;
-  box(layer,selected?Selected:Inset);
-  outline(layer,selected?Bronze:DarkBronze);
-  centerText(level==0?"地上":"地下",layer,12,selected?GoldColor:Muted);
-  button(layer,"",[this,level]{mapLevel_=level;focus_=-1;},true,true,level==0?"预览地上层地形":"预览地下层地形");
+  const SDL_Rect layer{409+level*98,436,92,24};
+  keycap(layer,level==0?"地上":"地下",[this,level]{mapLevel_=level;focus_=-1;},true,level==mapLevel_,false,
+         level==0?"预览地上层地形":"预览地下层地形");
  }
- text(selectedMap_==0?"难度 · 练习地图固定":"难度",414,482,13,GoldColor);
+ section({402,466,360,65});
+ text(selectedMap_==0?"练习图\n固定难度":"难度",413,480,12,GoldColor,50);
  const char* difficulty[]={"50%","100%","130%","160%","200%"};
+ const char* levels[]={"易","普","难","专","极"};
  for(int index=0;selectedMap_!=0&&index<5;++index){
-  SDL_Rect r{455+index*56,464,53,55};
-  const char* level[]={"易","普","难","专","极"};
+  const SDL_Rect r{455+index*56,467,53,63};
   const bool selected=index==(scenarioVideoPreset_?4:scenarioDifficulty_);
-  box(r,selected?Selected:Inset);
-  outline(r,selected?GoldColor:DarkBronze);
-  box({r.x+8,r.y+30,r.w-16,1},selected?Bronze:DarkBronze);
-  centerText(level[index],{r.x,r.y+2,r.w,27},14,selected?GoldColor:Muted);
-  centerText(difficulty[index],{r.x,r.y+32,r.w,21},11,GoldColor);
+  box(r,selected?Selected:Indigo);
+  outline(r,selected?GoldColor:PanelEdge);
+  centerText(levels[index],{r.x,r.y+2,r.w,28},17,selected?GoldColor:ListInk);
+  box({r.x+8,r.y+31,r.w-16,1},selected?Bronze:PanelEdge);
+  centerText(difficulty[index],{r.x,r.y+35,r.w,20},11,selected?GoldColor:ListMuted);
   button(r,"",[this,index]{scenarioVideoPreset_=false;scenarioDifficulty_=index;},
          true,true,"场景难度 "+std::string(difficulty[index])+"：直接选择，不改变当前游戏");
  }
  if(toastUntil_>SDL_GetTicks64()&&toast_.starts_with("地图载入失败：")){
-  panel({408,346,349,73});
-  text(shortened(toast_,110),421,357,12,{235,182,150,255},323);
+  const SDL_Rect error{402,337,360,70};
+  box(error,{81,41,40,255});outline(error,Bronze);
+  text(shortened(toast_,110),414,345,12,{245,214,196,255},335);
  }
+ box({22,542,755,35},Inset);outline({22,542,755,35},PanelEdge);
 #ifndef __IPHONEOS__
- button({35,549,220,31},"打开社区地图目录",[this]{
+ keycap({28,546,162,30},"打开社区地图目录",[this]{
   auto path=(root_/"maps/community").string();std::string url="file://";constexpr char hex[]="0123456789ABCDEF";
   for(unsigned char c:path){if((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='/'||c=='-'||c=='_'||c=='.')url+=char(c);else{url+='%';url+=hex[c>>4];url+=hex[c&15];}}
   if(SDL_OpenURL(url.c_str())!=0)say("无法打开地图目录："+std::string(SDL_GetError()));
- },true,false,"在访达中查看安装包内已下载的原始 H3M 文件");
+ },true,false,false,"在访达中查看安装包内已下载的原始 H3M 文件");
 #endif
- button({413,547,120,33},mapsAdvanced_?"场景列表":"高级选项",[this]{mapsAdvanced_=!mapsAdvanced_;focus_=-1;});
+ keycap({413,545,120,31},mapsAdvanced_?"场景列表":"高级选项",[this]{mapsAdvanced_=!mapsAdvanced_;focus_=-1;});
  if(mapsFromMenu_){
-  button({542,547,222,33},"开始游戏",[this]{startScenario();},item.value("playable",false),false,"以所选难度开始");
- }else button({542,547,222,33},selectedMap_==0?"使用练习地图":"选择此地图",[this]{scene=Scene::Scenario;focus_=-1;},item.value("playable",false),false,"选择场景后进入开局选项");
- if(item.value("playable",false))outline({543,548,220,31},GoldColor);
+  keycap({542,545,222,31},"开始游戏",[this]{startScenario();},item.value("playable",false),false,true,"以所选难度开始");
+ }else keycap({542,545,222,31},selectedMap_==0?"使用练习地图":"选择此地图",[this]{scene=Scene::Scenario;focus_=-1;},
+               item.value("playable",false),false,true,"选择场景后进入开局选项");
 }
 void Desktop::startScenario(){
  const auto&entry=mapLibrary_["entries"][selectedMap_];if(!entry.value("playable",false))return;
@@ -415,7 +510,7 @@ void Desktop::referenceScenarioPreview(const std::filesystem::path& path,const s
 void Desktop::scenarioRenderTests(const std::filesystem::path&directory){
  auto check=[](bool ok,const char*message){if(!ok)throw std::runtime_error(message);};
  int oldW,oldH;SDL_GetWindowSize(window_,&oldW,&oldH);auto previous=settings_;uint64_t clock=1000;
- auto reset=[&]{cancelPointer();battleMotion_.clear();game=Game::create();scene=Scene::Scenario;settings_=ClientSettings{};mapsFromMenu_=mapsAdvanced_=false;sessionActive_=false;scenarioFaction_=0;scenarioDifficulty_=1;selectMap(0);visitPopup_.reset();route_.clear();destination_.reset();marching_=autoCombat_=false;focus_=-1;mouseX_=mouseY_=-1;toastUntil_=0;fixedAnimationTime_=clock+=1000;};
+ auto reset=[&]{cancelPointer();battleMotion_.clear();game=Game::create();scene=Scene::Scenario;settings_=ClientSettings{};mapsFromMenu_=mapsAdvanced_=false;sessionActive_=false;scenarioFaction_=0;scenarioDifficulty_=1;mapSizeFilter_=mapListOffset_=0;selectMap(0);visitPopup_.reset();route_.clear();destination_.reset();marching_=autoCombat_=false;focus_=-1;mouseX_=mouseY_=-1;toastUntil_=0;fixedAnimationTime_=clock+=1000;};
  auto raw=[&](Point p){int w,h;SDL_GetWindowSize(window_,&w,&h);auto layout=displayLayout(w,h,w,h,false);return Point{int(std::lround(layout.pointX+(p.x+.5)*layout.pointScale)),int(std::lround(layout.pointY+(p.y+.5)*layout.pointScale))};};
  auto pointer=[&](Uint32 type,Point p){p=raw(p);SDL_Event e{};e.type=type;e.button.button=SDL_BUTTON_LEFT;e.button.x=p.x;e.button.y=p.y;handleNativeEvent(e,true);};
  auto tap=[&](Point p){pointer(SDL_MOUSEBUTTONDOWN,p);pointer(SDL_MOUSEBUTTONUP,p);};
@@ -437,8 +532,21 @@ void Desktop::scenarioRenderTests(const std::filesystem::path&directory){
  key(SDLK_9,KMOD_NONE);check(scenarioFaction_==8,"Number shortcut did not select the ninth faction");
  render();tap({120,562});check(scene==Scene::Maps,"Downloaded-map entry is missing from town selection");
  shot("library-practice");auto state=game.toJson();nlohmann::json maps=nlohmann::json::array();
- tap({341,470});check(mapPage_==1&&selectedMap_==0,"Outer edge of the next-page button did not page the list");
- render();tap({129,470});check(mapPage_==0&&selectedMap_==0&&game.toJson()==state,"Returning a page changed the selected map");
+ const int lastOffset=int(mapLibrary_["entries"].size())-MapListRows;
+ const auto rowPoint=[&](int index){return Point{130,MapListViewport.y+(index-mapListOffset_)*(MapListViewport.h/MapListRows)+14};};
+ tap({341,522});check(mapListOffset_==lastOffset&&selectedMap_==0,"Scroll-down button did not reach the end of the catalog");
+ render();tap({66,522});check(mapListOffset_==0&&selectedMap_==0&&game.toJson()==state,"Scrolling back changed the selected map");
+ render();tap({136,70});
+ const auto smallMaps=matchingMaps();
+ check(mapSizeFilter_==36&&smallMaps.size()==2&&smallMaps.front()==0,"Small filter did not show the two matching catalog entries");
+ key(SDLK_DOWN,KMOD_NONE);check(selectedMap_==smallMaps.back()&&mapListOffset_==0,"Keyboard traversal escaped the active size filter");
+ render();tap({209,70});
+ const auto largestMaps=matchingMaps();
+ check(mapSizeFilter_==144&&largestMaps.size()+smallMaps.size()==mapLibrary_["entries"].size()&&
+       selectedMap_==largestMaps.front()&&game.toJson()==state,"Changing the filter failed to select a matching, playable entry");
+ render();tap({61,70});check(mapSizeFilter_==0&&matchingMaps().size()==mapLibrary_["entries"].size()&&
+       selectedMap_==largestMaps.front(),"Clearing the filter changed a still-visible selection");
+ selectMap(0);
  render();
  tap({584,475});check(scenarioDifficulty_==1&&game.toJson()==state,"Practice map exposed difficulty settings it cannot use");
  selectMap(1);render();tap({584,475});check(scenarioDifficulty_==2&&game.toJson()==state,"Scenario difficulty selector changed gameplay before starting");
@@ -452,7 +560,7 @@ void Desktop::scenarioRenderTests(const std::filesystem::path&directory){
  key(SDLK_ESCAPE,KMOD_NONE);
  check(mapLibrary_["entries"].size()==16,"Runtime catalog omitted downloaded maps");
  for(int index=1;index<int(mapLibrary_["entries"].size());++index){
-  mapPage_=index/6;render();tap({130,82+(index%6)*58+22});check(selectedMap_==index,"Map row could not be selected");
+  mapListOffset_=std::min(index,lastOffset);render();tap(rowPoint(index));check(selectedMap_==index,"Map row could not be selected");
   const auto&entry=mapLibrary_["entries"][index];auto file=root_/entry["file"].get<std::string>();check(std::filesystem::is_regular_file(file),"Downloaded H3M was not included with the game");
   for(int level=0;level<entry["levels"].get<int>();++level){render();tap({410+level*98,453});check(mapLevel_==level,"Map layer switch did not select its level");shot("map-"+std::to_string(index)+"-"+std::to_string(level));}
   render();check(buttons_.back().enabled,"Imported community map remained disabled");tap({630,560});check(scene==Scene::Scenario&&game.toJson()==state,"Map selection changed gameplay before starting");
@@ -483,7 +591,10 @@ void Desktop::scenarioRenderTests(const std::filesystem::path&directory){
  key(SDLK_ESCAPE,KMOD_NONE);check(scene==Scene::Scenario,"Map list Escape opened the wrong screen");render();check(buttons_[10].enabled,"Scenario start remained disabled after importing maps");
  auto original=mapLibrary_["entries"][selectedMap_]["scenarioFile"];mapLibrary_["entries"][selectedMap_]["scenarioFile"]="assets/demo/scenarios/missing.json";key(SDLK_RETURN,KMOD_NONE);check(scene==Scene::Scenario&&game.toJson()==state&&!toast_.empty(),"Failed map load replaced the current game");mapLibrary_["entries"][selectedMap_]["scenarioFile"]=original;shot("community-start-enabled");
  render();tap({120,562});selectMap(0);render();tap({630,560});check(scene==Scene::Scenario,"Practice map could not be selected again");render();key(SDLK_RETURN,KMOD_NONE);check(scene==Scene::Adventure&&game.town.faction==8,"Practice map could not start after browsing community maps");
- scene=Scene::Maps;selectMap(0);render();SDL_Event wheel{};wheel.type=SDL_MOUSEWHEEL;wheel.wheel.y=-1;handleEvent(wheel);check(mapPage_==1,"Map list did not scroll to next page");key(SDLK_PAGEDOWN,KMOD_NONE);check(selectedMap_==6&&mapPage_==1,"Map page shortcut did not move selection");
+ scene=Scene::Maps;selectMap(0);render();SDL_Event wheel{};wheel.type=SDL_MOUSEWHEEL;wheel.wheel.y=-1;handleEvent(wheel);
+ check(mapListOffset_==3&&selectedMap_==0,"Map list wheel did not scroll independently of selection");
+ key(SDLK_PAGEDOWN,KMOD_NONE);
+ check(selectedMap_==MapListRows&&selectedMap_>=mapListOffset_&&selectedMap_<mapListOffset_+MapListRows,"Map page shortcut did not reveal the new selection");
  const auto& entries=mapLibrary_["entries"];
  const auto sevenLakes=std::find_if(entries.begin(),entries.end(),[](const auto& entry){return entry["id"]=="seven-lakes-1";});
  check(sevenLakes!=entries.end(),"Advanced options test needs Seven Lakes");
@@ -498,7 +609,7 @@ void Desktop::scenarioRenderTests(const std::filesystem::path&directory){
  key(SDLK_ESCAPE,KMOD_NONE);
  check(scene==Scene::Maps&&!mapsAdvanced_&&selectedMap_==selected&&scenarioFaction_==4&&scenarioHero_==64&&
        scenarioDifficulty_==2&&game.toJson()==beforeOptions,"Returning to the scenario list discarded opening settings");
- render();tap({130,82+(selected%6)*58+22});
+ render();tap(rowPoint(selected));
  check(selectedMap_==selected&&scenarioHero_==64&&scenarioDifficulty_==2,"Reselecting a highlighted map discarded its opening settings");
  auto& entry=mapLibrary_["entries"][selectedMap_];const auto mapFile=entry["scenarioFile"];
  entry["scenarioFile"]="assets/demo/scenarios/missing.json";
@@ -534,7 +645,10 @@ void Desktop::scenarioRenderTests(const std::filesystem::path&directory){
  }
  game=Game::create();game.objects.clear();for(auto&t:game.tiles){t.seen=true;t.decor=Decor::None;t.terrain=Terrain::Grass;t.road=t.river=false;}game.hero.pos={18,14};game.hero.onBoat=true;scene=Scene::Adventure;camX_=18.5f;camY_=14.5f;zoom_=1;heroDirection_={1,0};route_.clear();destination_.reset();mouseX_=mouseY_=-1;shot("boat-flag-blue");
  auto center=mapScreen(game.hero.pos);SDL_Rect area{int((center.x-48)*pixelScale_),int((center.y-48)*pixelScale_),int(96*pixelScale_),int(64*pixelScale_)};std::vector<Uint8>pixels(size_t(area.w)*area.h*4);check(SDL_SetRenderTarget(renderer_,canvas_.texture)==0,"Boat color canvas unavailable");bool read=SDL_RenderReadPixels(renderer_,&area,SDL_PIXELFORMAT_RGBA32,pixels.data(),area.w*4)==0;SDL_SetRenderTarget(renderer_,nullptr);check(read,"Boat flag pixels unavailable");int bluePixels=0;for(size_t i=0;i<pixels.size();i+=4)bluePixels+=pixels[i]<24&&pixels[i+1]<24&&pixels[i+2]>120;check(bluePixels>20,"Embarked hero flag did not match friendly blue ownership");
- std::ofstream(directory/"scenario-selection-audit.json")<<nlohmann::json{{"townSelections",selections},{"wholeCardAndCaption",true},{"dragOffCancels",true},{"numberShortcuts",true},{"downloadedMaps",maps},{"originalMapsStartWithoutSubstitution",true},{"failedLoadKeepsGame",true},{"practiceMapSelectableAfterBrowsing",true},{"pagingAndLayers",true},{"boatFlagBlue",true},{"boatFlagBluePixels",bluePixels}}.dump(2)<<'\n';
+ const bool previousTablet=tabletFrontEnd_;
+ tabletFrontEnd_=true;SDL_SetWindowSize(window_,1133,744);scene=Scene::Maps;selectMap(selected);shot("library-tablet");
+ tabletFrontEnd_=previousTablet;
+ std::ofstream(directory/"scenario-selection-audit.json")<<nlohmann::json{{"townSelections",selections},{"wholeCardAndCaption",true},{"dragOffCancels",true},{"numberShortcuts",true},{"downloadedMaps",maps},{"originalMapsStartWithoutSubstitution",true},{"failedLoadKeepsGame",true},{"practiceMapSelectableAfterBrowsing",true},{"pagingAndLayers",true},{"sizeFilters",true},{"wheelScrollKeepsSelection",true},{"boatFlagBlue",true},{"boatFlagBluePixels",bluePixels}}.dump(2)<<'\n';
  reset();SDL_SetWindowSize(window_,oldW,oldH);settings_=previous;scene=Scene::Town;fixedAnimationTime_=0;
 }
 

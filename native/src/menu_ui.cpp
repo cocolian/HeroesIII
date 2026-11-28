@@ -395,7 +395,7 @@ void Desktop::menu(){
    if(load)openSaveList(true);
    else{
     mapsFromMenu_=true;mapsAdvanced_=false;scene=Scene::Maps;
-    mapPage_=selectedMap_/6;focus_=-1;
+    revealMapSelection();
    }
   });
   saveControl({536,348,214,50},"返回主菜单",SaveIcon::Back,[this,load]{
@@ -468,7 +468,7 @@ void Desktop::openNewGame(){
  mapsFromMenu_=mapsAdvanced_=false;
  if(tabletFrontEnd_){scene=Scene::Menu;menuView_=MenuView::NewGame;}
  else scene=Scene::Scenario;
- mapPage_=selectedMap_/6;focus_=-1;
+ revealMapSelection();
 }
 void Desktop::menuRenderTests(const std::filesystem::path&directory){
  auto check=[](bool ok,const char*message){if(!ok)throw std::runtime_error(message);};

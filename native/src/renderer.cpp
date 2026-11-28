@@ -509,13 +509,32 @@ void Desktop::render(){animationTime_=fixedAnimationTime_.value_or(SDL_GetTicks6
   if(frontFrame_.texture&&SDL_SetRenderTarget(renderer_,frontFrame_.texture)==0){
    SDL_RenderSetViewport(renderer_,nullptr);SDL_RenderSetScale(renderer_,1,1);
    SDL_RenderSetClipRect(renderer_,nullptr);
-   // The game artwork and controls share the 4:3 canvas. Use a separate
-   // warm frame in the unused space on wider screens.
    SDL_SetRenderDrawColor(renderer_,39,31,26,255);SDL_RenderClear(renderer_);
-   const int border=std::max(1,int(std::lround(layout.pixelScale)));
-   box({full.x-border*3,full.y-border*3,full.w+border*6,full.h+border*6},{24,19,16,255});
-   box({full.x-border,full.y-border,full.w+border*2,full.h+border*2},{136,106,64,255});
-   SDL_RenderCopy(renderer_,canvas_.texture,nullptr,&full);frontComposited_=true;
+   if(scene==Scene::Options&&tabletFrontEnd_&&optionsBackdrop_.texture){
+    // Keep the captured map or battlefield at the device aspect ratio. The
+    // dialog and its hit boxes still use the normal 4:3 window transform.
+    const float fit=std::min(float(w)/optionsBackdrop_.w,float(h)/optionsBackdrop_.h);
+    const float bw=optionsBackdrop_.w*fit,bh=optionsBackdrop_.h*fit;
+    const SDL_FRect background{(w-bw)*.5f,(h-bh)*.5f,bw,bh};
+    SDL_RenderCopyF(renderer_,optionsBackdrop_.texture,nullptr,&background);
+    box({0,0,w,h},{14,10,7,34});
+    auto overlay=[&](SDL_Rect logical){
+     auto toPixel=[&](int value){return int(std::lround(value*layout.pixelScale));};
+     const int x=toPixel(logical.x),y=toPixel(logical.y);
+     const SDL_Rect source{x,y,toPixel(logical.x+logical.w)-x,toPixel(logical.y+logical.h)-y};
+     const SDL_Rect dest{full.x+x,full.y+y,source.w,source.h};
+     box({dest.x+4,dest.y+5,dest.w,dest.h},{10,6,4,140});
+     SDL_RenderCopy(renderer_,canvas_.texture,&source,&dest);
+    };
+    overlay(OptionsPanelBounds);
+    if(hintBounds_)overlay(*hintBounds_);
+   }else{
+    const int border=std::max(1,int(std::lround(layout.pixelScale)));
+    box({full.x-border*3,full.y-border*3,full.w+border*6,full.h+border*6},{24,19,16,255});
+    box({full.x-border,full.y-border,full.w+border*2,full.h+border*2},{136,106,64,255});
+    SDL_RenderCopy(renderer_,canvas_.texture,nullptr,&full);
+   }
+   frontComposited_=true;
    SDL_SetRenderTarget(renderer_,nullptr);
   }
  }
@@ -540,8 +559,8 @@ void Desktop::key(SDL_Keycode code,SDL_Keymod mod){
  if(scene==Scene::Maps){
   if(mapsFromMenu_&&focus_<0&&(code==SDLK_RETURN||code==SDLK_KP_ENTER)){startScenario();return;}
   if(code==SDLK_ESCAPE){leaveMapLibrary();return;}
-  if(!mapsAdvanced_&&(code==SDLK_UP||code==SDLK_DOWN)){selectMap(std::clamp(selectedMap_+(code==SDLK_DOWN?1:-1),0,int(mapLibrary_["entries"].size())-1));return;}
-  if(!mapsAdvanced_&&(code==SDLK_PAGEUP||code==SDLK_PAGEDOWN)){selectMap(std::clamp(selectedMap_+(code==SDLK_PAGEDOWN?6:-6),0,int(mapLibrary_["entries"].size())-1));return;}
+  if(!mapsAdvanced_&&(code==SDLK_UP||code==SDLK_DOWN)){moveMapSelection(code==SDLK_DOWN?1:-1);return;}
+  if(!mapsAdvanced_&&(code==SDLK_PAGEUP||code==SDLK_PAGEDOWN)){moveMapSelection(code==SDLK_PAGEDOWN?MapListRows:-MapListRows);return;}
  }
  if(scene==Scene::Scenario){
   if(code>=SDLK_1&&code<=SDLK_9){selectScenarioFaction(int(code-SDLK_1));return;}
@@ -718,7 +737,7 @@ void Desktop::handleEvent(const SDL_Event&e){
   break;
  }
  case SDL_MOUSEWHEEL:
-  if(scene==Scene::Maps&&!mapsAdvanced_&&e.wheel.y){int last=(int(mapLibrary_["entries"].size())-1)/6;mapPage_=std::clamp(mapPage_+(e.wheel.y<0?1:-1),0,last);focus_=-1;}
+  if(scene==Scene::Maps&&!mapsAdvanced_&&e.wheel.y){scrollMapList(e.wheel.y<0?3:-3);}
   else if(scene==Scene::Visit&&e.wheel.y){visitPage_=std::max(0,visitPage_+(e.wheel.y<0?1:-1));}
   else if(scene==Scene::Adventure&&!background_&&!drag_&&!minimapDragging_&&inside(adventureMapRect(),{e.wheel.mouseX,e.wheel.mouseY})){
    // AppKit/SDL deltas already follow the system's natural-scroll setting.

@@ -35,6 +35,7 @@ void Desktop::battleCount(const CombatStack&stack,Point center){
  SDL_Rect rect{p.x,p.y,bounds.w,11};
  art("assets/demo/pcx/cmnumwin.png",rect,{},false,false,false,ArtworkTint::BattleCount);
  centerText(std::to_string(stack.count),rect,9,{255,255,255,255});
+ if(!settings_.battleHealthBars)return;
  // Keep health separate from quantity, with a fixed battle-start capacity:
  // casualties must not reset the surviving stack to a full health bar.
  const int64_t maximum=int64_t(stack.initialCount)*Units[stack.unit].hp;
@@ -111,7 +112,7 @@ void Desktop::battle(){
   };
  }
 
- battleTurnOrder(*view,{field.x,panelBounds.y+5,800,78});
+ if(settings_.battleTurnOrderVisible)battleTurnOrder(*view,{field.x,panelBounds.y+5,800,78});
  battleInspector(*view,battleTargetAt(battleFieldPoint(pointer),true),{panelBounds.x+4,panelBounds.y+5,73,620});
  const SDL_Rect grid{field.x+814,field.y+8,50,40};
  box(grid,settings_.battleGrid?SDL_Color{44,59,89,255}:Recess);
@@ -150,10 +151,10 @@ void Desktop::drawBattleField(const Battle& b,bool tablet){
  for(int y=0;y<BattleH;y++)for(int x=0;x<BattleW;x++){
   Point cell{x,y},top=battleHexTopLeft(cell);SDL_Rect rect{top.x,top.y,45,52};
   bool affected=std::find(area.begin(),area.end(),cell)!=area.end();
-  bool reachable=false;if(!autoCombat_&&pendingSpell_<0&&active&&active->team==0&&!game.combatAt(cell)){auto distance=game.battlePath(*active,cell);if(b.tacticsTeam==0){auto cells=game.footprint(*active,cell);reachable=distance&&std::all_of(cells.begin(),cells.end(),[&](auto p){return p.x>=0&&p.x<b.tacticsRange;});}else reachable=distance&&*distance<=game.speed(*active);}
+  bool reachable=false;if(settings_.battleReachable&&!autoCombat_&&pendingSpell_<0&&active&&active->team==0&&!game.combatAt(cell)){auto distance=game.battlePath(*active,cell);if(b.tacticsTeam==0){auto cells=game.footprint(*active,cell);reachable=distance&&std::all_of(cells.begin(),cells.end(),[&](auto p){return p.x>=0&&p.x<b.tacticsRange;});}else reachable=distance&&*distance<=game.speed(*active);}
   if(reachable||affected)art("assets/demo/battle-ui/cell-shadow.png",rect,{},false);
   if(settings_.battleGrid)art("assets/demo/battle-ui/cell-grid.png",rect,{},false);
-  buttons_.push_back({rect,[this,cell]{battleCellAction(cell);},active&&active->team==0&&!autoCombat_,[cell](Point p){return battleHexAt(p)==cell;},pendingSpell_>=0?"选择"+Spells[pendingSpell_].name+"的施法目标；右键取消":"战场格：点击标示的格子移动，点击敌军攻击"});
+  buttons_.push_back({rect,[this,cell]{battleCellAction(cell);},active&&active->team==0&&!autoCombat_,[cell](Point p){return battleHexAt(p)==cell;},pendingSpell_>=0?"选择"+Spells[pendingSpell_].name+"的施法目标；右键取消":"战场格：点击空地移动，点击敌军攻击"});
  }
  for(const auto&o:b.obstacles)if((o.revealed&1)&&!o.cells.empty()){if(o.spell<0){auto at=battleHexCenter(o.anchor);if(demo_["def"].contains(o.asset)){const auto&f=demo_["def"][o.asset]["groups"]["0"][0];int w=f["canvas"][0],h=f["canvas"][1];frame(o.asset,0,0,{at.x-22,at.y-h+26,w,h});}continue;}std::string name=o.spell==Quicksand?"c17spe1.def":o.spell==LandMine?"c09spf1.def":o.spell==FireWall?"c07spf61.def":o.cells.size()==3?(o.team?"c15spe7.def":"c15spe10.def"):(o.team?"c15spe4.def":"c15spe1.def");auto draw=[&](Point p){auto at=battleHexCenter(p);int count=frameCount(name);int w=44,h=52;if(demo_["def"].contains(name)){const auto&f=demo_["def"][name]["groups"]["0"][0];w=f["canvas"][0];h=f["canvas"][1];}frame(name,0,count?int(animationTime_/100%count):0,{at.x-w/2,at.y-h+26,w,h});};if(o.spell==ForceField)draw(o.cells.front());else for(auto p:o.cells)draw(p);}
  std::vector<const CombatStack*> corpses,living;

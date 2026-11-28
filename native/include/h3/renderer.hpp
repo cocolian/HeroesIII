@@ -59,6 +59,9 @@ private:
  struct ArtMesh {std::string file;std::vector<SDL_Vertex> vertices;std::vector<int> indices;};std::unordered_map<std::string,std::vector<ArtMesh>> redrawnMeshes_;
  uint64_t animationTime_=0;std::optional<uint64_t> fixedAnimationTime_;bool autoCombat_=false;BattleMotion battleMotion_;
  std::unique_ptr<AudioEngine> audio_;ClientSettings settings_;Scene optionsReturn_=Scene::Menu;int optionsDragging_=-1;uint64_t scrollTick_=0;std::optional<Point> nativePointer_;
+ enum class OptionsTab { General, Adventure, Battle };
+ OptionsTab optionsTab_=OptionsTab::General;
+ static constexpr SDL_Rect OptionsPanelBounds{144,59,512,476};
  enum class MenuView {Main,NewGame,Scores,Credits,LoadMode,Load,Save,ConfirmQuit};MenuView menuView_=MenuView::Main;
  bool sessionActive_=false;
  Scene quitReturn_=Scene::Menu;
@@ -95,7 +98,10 @@ private:
  std::string frontEndPath(const std::string& filename)const;
  void requestQuit();void finishQuit();void cancelQuit();void openNewGame();
  bool tabletFrontEnd_=false,mapsFromMenu_=false,mapsAdvanced_=false;
- nlohmann::json mapLibrary_;bool scenarioVideoPreset_=false;int selectedMap_=0,mapPage_=0,mapLevel_=0,scenarioHero_=-1,scenarioDifficulty_=1;
+ nlohmann::json mapLibrary_;bool scenarioVideoPreset_=false;int selectedMap_=0,mapLevel_=0,scenarioHero_=-1,scenarioDifficulty_=1;
+ static constexpr int MapListRows=12;
+ static constexpr SDL_Rect MapListViewport{28,104,328,408};
+ int mapListOffset_=0,mapSizeFilter_=0;
  struct ScenarioOpening {
   Hero hero;
   int generatedFaction=-1,townFaction=-1;
@@ -107,6 +113,8 @@ private:
  int visitPage_=0;std::string visitMessage_;
  int locationObject_=0,locationPage_=0,locationSelected_=-1,locationAmount_=1;
  void mapLibrary();void mapOpeningOptions();void leaveMapLibrary();
+ std::vector<int> matchingMaps()const;
+ void scrollMapList(int);void moveMapSelection(int);void revealMapSelection();
  void selectMap(int);void selectScenarioFaction(int);
  const ScenarioOpening* scenarioOpening();
  void scenarioHeroOption(SDL_Rect,const ScenarioOpening&,bool videoMap);

@@ -114,7 +114,7 @@ void Desktop::touchEvent(const SDL_TouchFingerEvent& e){
  }
  // Match finger-scroll direction for paged content without turning a swipe
  // into a tap on the row that happened to be under the release position.
- const bool scrollable=(scene==Scene::Maps&&!mapsAdvanced_&&contains({28,82,332,348},touchOrigin_))||
+ const bool scrollable=(scene==Scene::Maps&&!mapsAdvanced_&&contains(MapListViewport,touchOrigin_))||
                        (scene==Scene::Visit&&contains({194,212,412,148},touchOrigin_));
  if(scrollable&&touchMoved_&&e.type==SDL_FINGERUP){
   const int dx=p.x-touchOrigin_.x,dy=p.y-touchOrigin_.y;
@@ -254,12 +254,12 @@ void Desktop::touchRenderTests(const std::filesystem::path& directory){
  check(screenshot(directory/"touch-town-building-info.png"),"Touch town inspection screenshot failed");
  finger(SDL_FINGERUP,1,raw(building),HoldDelay+50);render();
  check(scene==Scene::Town&&!rightHelp_&&!hintBounds_&&game.toJson()==townBefore,"Town inspection release activated a building");
- scene=Scene::Maps;selectMap(0);render();
+ scene=Scene::Maps;mapSizeFilter_=0;selectMap(0);render();
  auto listStart=raw({150,330}),listEnd=raw({152,135});
  finger(SDL_FINGERDOWN,1,listStart);finger(SDL_FINGERMOTION,1,listEnd);finger(SDL_FINGERUP,1,listEnd);
- check(mapPage_==1&&selectedMap_==0&&!mouseLeftDown_,"Upward map-list swipe selected a row or failed to page");
+ check(mapListOffset_==3&&selectedMap_==0&&!mouseLeftDown_,"Upward map-list swipe selected a row or failed to scroll");
  render();finger(SDL_FINGERDOWN,1,listEnd);finger(SDL_FINGERUP,1,listStart);
- check(mapPage_==0&&selectedMap_==0,"Downward map-list swipe selected a row or failed to page");
+ check(mapListOffset_==0&&selectedMap_==0,"Downward map-list swipe selected a row or failed to scroll");
  visitPopup_=AdventureVisit{ObjectType::Site,"事件","第一行\n第二行\n第三行\n第四行\n第五行\n第六行"};
  scene=Scene::Visit;visitPage_=0;render();
  auto noteStart=raw({390,340}),noteEnd=raw({391,220});

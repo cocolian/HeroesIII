@@ -12,6 +12,7 @@ namespace h3 {
 struct ClientSettings {
  int music=5,effects=5;bool muted=false;
  int heroSpeed=3,scrollSpeed=1;bool showPath=true,townOutlines=true,battleGrid=true,hdArtwork=true;
+ bool battleReachable=true,battleHealthBars=true,battleTurnOrderVisible=true;
  bool load(const std::filesystem::path&,std::string&);bool save(const std::filesystem::path&,std::string&)const;
  bool operator==(const ClientSettings&)const=default;
 };

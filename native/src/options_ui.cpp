@@ -8,13 +8,17 @@ namespace {
 constexpr int X=160,Y=56;
 constexpr SDL_Color GoldColor{236,213,130,255},Accent{183,143,78,255},Muted{182,160,128,255};
 constexpr SDL_Color Rail{112,83,56,255},Inset{40,29,23,255},PanelColor{61,43,32,255};
+constexpr int TabX=X+10,TabY=Y+49,TabStep=156,TabWidth=148;
+constexpr int ContentX=X+18,ContentY=Y+104,ContentWidth=208;
+constexpr int SettingY=ContentY+40,SettingStep=43;
 }
 void Desktop::applyOptions(){if(audio_)audio_->settings(settings_);std::string error;if(!settings_.save(saveDir_/"client-options.json",error))say(error);}
 void Desktop::openOptions(){
  if(scene==Scene::Options)return;
  clearOptionsBackdrop();
- if(tabletFrontEnd_&&presentedScene_==scene)optionsBackdrop_=copyCanvas();
+ if(presentedScene_==scene)optionsBackdrop_=copyCanvas();
  optionsReturn_=scene;
+ optionsTab_=scene==Scene::Battle?OptionsTab::Battle:OptionsTab::General;
  scene=Scene::Options;
  focus_=-1;
  marching_=false;
@@ -23,7 +27,10 @@ void Desktop::openOptions(){
  mouseLeftDown_=false;
  pressedButton_=-1;
 }
-SDL_Rect Desktop::volumeTrack(int kind)const{return {X+28,Y+(kind?425:359),190,36};}
+SDL_Rect Desktop::volumeTrack(int kind)const{
+ if(optionsTab_!=OptionsTab::General)return {};
+ return {X+28,Y+(kind?377:294),190,36};
+}
 void Desktop::optionVolume(int kind,int x){int level=std::clamp((x-volumeTrack(kind).x)/19,0,9);int&volume=kind?settings_.effects:settings_.music;if(volume==level)return;volume=level;applyOptions();}
 std::string Desktop::audioTheme()const{
  Scene context=scene;
@@ -64,111 +71,144 @@ void Desktop::options(){
   }
   mouseX_=oldX;
   mouseY_=oldY;
+  box({0,0,800,600},{14,10,7,95});
  }
  buttons_.clear();
- box({0,0,800,600},{14,10,7,65});
- const SDL_Rect outer{X-16,Y+3,512,476};
+ constexpr auto outer=OptionsPanelBounds;
  box({outer.x+4,outer.y+5,outer.w,outer.h},{11,8,6,178});
- box(outer,PanelColor);outline(outer,Accent);
- outline({outer.x+3,outer.y+3,outer.w-6,outer.h-6},Rail);
- box({X+18,Y+43,449,1},Accent);
- text("系统选项",X+18,Y+14,22,GoldColor);
+ panel(outer);
+ text("系统选项",X+18,Y+13,21,GoldColor);
  const char* context=optionsReturn_==Scene::Battle?"战斗":optionsReturn_==Scene::Town?"城镇":optionsReturn_==Scene::Menu?"主菜单":"冒险地图";
- rightText(context,{X+355,Y+12,111,30},14,Muted);
+ rightText(context,{X+355,Y+10,111,31},14,Muted);
 
- auto section=[this](SDL_Rect r,const char* label){
-  box(r,Inset);outline(r,Rail);text(label,r.x+10,r.y+7,15,GoldColor);
- };
- section({X+18,Y+50,208,211},"地图与画面");
- section({X+18,Y+271,208,198},"音频");
- section({X+236,Y+50,231,187},"画面元素");
- section({X+236,Y+259,231,210},"游戏进度");
+ const SDL_Rect pane{ContentX-5,ContentY-5,ContentWidth+11,365};
+ const SDL_Rect progress{X+237,ContentY-5,230,365};
+ box(pane,Inset);outline(pane,Rail);
+ box(progress,Inset);outline(progress,Rail);
 
- // Keep the return control first so Enter closes Options when no control has focus.
+ // Keep Return first so Enter closes Options when nothing has keyboard focus.
  saveControl({X+357,Y+415,99,47},optionsReturn_==Scene::Menu?"返回":"返回游戏",SaveIcon::Back,[this]{
   scene=optionsReturn_;focus_=-1;optionsDragging_=-1;
  },true,"确认选项并返回上一界面（Enter / Esc）");
 
+ constexpr const char* tabNames[]={"常规","冒险地图","战斗"};
+ for(int i=0;i<3;++i){
+  const auto tab=static_cast<OptionsTab>(i);
+  const bool selected=tab==optionsTab_;
+  const SDL_Rect bounds{TabX+TabStep*i,TabY,TabWidth,35};
+  box(bounds,selected?SDL_Color{68,54,43,255}:Inset);
+  outline(bounds,selected?GoldColor:Rail);
+  if(selected)box({bounds.x+4,bounds.y+31,bounds.w-8,2},Accent);
+  centerText(tabNames[i],bounds,15,selected?GoldColor:Muted);
+  button(bounds,tabNames[i],[this,tab]{
+   optionsTab_=tab;optionsDragging_=-1;
+  },true,true,std::string("显示")+tabNames[i]+"设置");
+ }
+ box({X+13,Y+92,477,1},Rail);
+ text("本局进度",X+248,ContentY+9,15,GoldColor);
+ if(sessionActive_){
+  const auto& scenario=game.scenarioName;
+  const SDL_Rect details{X+248,ContentY+39,205,52};
+  SDL_RenderSetClipRect(renderer_,&details);
+  text(scenario.empty()?"边境练习图":scenario,details.x,details.y,13,Muted,details.w);
+  SDL_RenderSetClipRect(renderer_,nullptr);
+  text("第 "+std::to_string(game.day)+" 天",X+248,ContentY+101,13,GoldColor);
+ }else text("尚未开始一局游戏",X+248,ContentY+41,13,Muted);
+
  auto choice=[this](SDL_Rect r,const char* label,bool chosen,std::function<void()> action,const std::string& hint){
-  box(r,chosen?SDL_Color{94,63,40,255}:PanelColor);
+  box(r,chosen?SDL_Color{83,60,41,255}:PanelColor);
   outline(r,chosen?GoldColor:Rail);
   button(r,label,std::move(action),true,true,hint);
   centerText(label,r,13,chosen?GoldColor:Muted);
  };
- text("英雄移动速度",X+28,Y+78,13,Muted);
- const char* speeds[]={"慢","中","快","疾速"};
- for(int i=0;i<4;++i){
-  choice({X+28+i*48,Y+97,45,32},speeds[i],settings_.heroSpeed==i,[this,i]{
+ auto toggle=[this](int y,const char* label,bool ClientSettings::*setting,const char* hint){
+  const SDL_Rect bounds{ContentX+4,y,ContentWidth-8,34};
+  const bool active=settings_.*setting;
+  box(bounds,PanelColor);outline(bounds,Rail);
+  const SDL_Rect mark{bounds.x+8,bounds.y+7,20,20};
+  box(mark,Inset);outline(mark,active?Accent:Rail);
+  if(active){
+   SDL_SetRenderDrawColor(renderer_,GoldColor.r,GoldColor.g,GoldColor.b,GoldColor.a);
+   SDL_RenderDrawLine(renderer_,mark.x+4,mark.y+10,mark.x+8,mark.y+14);
+   SDL_RenderDrawLine(renderer_,mark.x+8,mark.y+14,mark.x+15,mark.y+5);
+  }
+  text(label,bounds.x+37,bounds.y+8,13,GoldColor);
+  button(bounds,label,[this,setting]{settings_.*setting=!(settings_.*setting);applyOptions();},true,true,hint);
+ };
+ auto heading=[&](int y,const char* label){text(label,ContentX+9,y,15,GoldColor);};
+ if(optionsTab_==OptionsTab::General){
+  heading(ContentY+9,"画面质量");
+  choice({X+28,SettingY,93,34},"高清重绘",settings_.hdArtwork,[this]{
+   settings_.hdArtwork=true;applyOptions();
+  },"高清重绘（F7 切换）");
+  choice({X+125,SettingY,93,34},"经典像素",!settings_.hdArtwork,[this]{
+   settings_.hdArtwork=false;applyOptions();
+  },"经典像素（F7 切换）");
+  box({ContentX+9,SettingY+48,ContentWidth-18,1},Rail);
+  toggle(SettingY+60,"静音",&ClientSettings::muted,"切换静音（F10）");
+  for(int kind=0;kind<2;++kind){
+   const auto track=volumeTrack(kind);
+   const int selected=kind?settings_.effects:settings_.music;
+   const char* label=kind?"音效音量":"音乐音量";
+   text(label,track.x,track.y-19,13,Muted);
+   rightText(std::to_string(selected)+" / 9",{track.x+115,track.y-23,75,23},12,settings_.muted?Muted:GoldColor);
+   box({track.x,track.y+15,track.w,7},Rail);
+   for(int level=0;level<10;++level){
+    const SDL_Rect r{track.x+level*19,track.y,19,track.h};
+    box({r.x+2,r.y+15,r.w-3,7},!settings_.muted&&level<=selected?Accent:PanelColor);
+    if(level==selected){
+     box({r.x+6,r.y+7,8,23},PanelColor);
+     outline({r.x+6,r.y+7,8,23},settings_.muted?Muted:GoldColor);
+    }
+    button(r,"",[this,kind,level]{
+     (kind?settings_.effects:settings_.music)=level;applyOptions();
+     if(kind&&audio_)audio_->effect("button.wav");
+    },true,true,std::string(label)+" "+std::to_string(level)+" / 9，支持拖动");
+   }
+  }
+ }else if(optionsTab_==OptionsTab::Adventure){
+  constexpr const char* speeds[]={"慢","中","快","疾速"};
+  heading(ContentY+9,"英雄移动速度");
+  for(int i=0;i<4;++i)choice({X+28+i*48,SettingY,45,34},speeds[i],settings_.heroSpeed==i,[this,i]{
    settings_.heroSpeed=i;applyOptions();
   },"英雄移动动画速度 "+std::to_string(i+1)+" / 4");
- }
- text("地图滚动速度",X+28,Y+140,13,Muted);
- for(int i=0;i<3;++i){
-  choice({X+28+i*64,Y+159,61,32},speeds[i],settings_.scrollSpeed==i,[this,i]{
+  heading(SettingY+57,"地图滚动速度");
+  for(int i=0;i<3;++i)choice({X+28+i*64,SettingY+87,61,34},speeds[i],settings_.scrollSpeed==i,[this,i]{
    settings_.scrollSpeed=i;applyOptions();
   },"地图边缘滚动速度 "+std::to_string(i+1)+" / 3");
- }
- text("画面质量",X+28,Y+202,13,Muted);
- choice({X+28,Y+221,93,32},"高清重绘",settings_.hdArtwork,[this]{settings_.hdArtwork=true;applyOptions();},"高清重绘（F7 切换）");
- choice({X+125,Y+221,93,32},"经典像素",!settings_.hdArtwork,[this]{settings_.hdArtwork=false;applyOptions();},"经典像素（F7 切换）");
-
- auto toggle=[this](SDL_Rect r,const char* label,bool ClientSettings::*setting){
-  const bool active=settings_.*setting;
-  box(r,PanelColor);outline(r,Rail);
-  button(r,label,[this,setting]{settings_.*setting=!(settings_.*setting);applyOptions();},true,true,label);
-  text(label,r.x+9,r.y+8,14,GoldColor);
-  const SDL_Rect mark{r.x+r.w-39,r.y+5,31,r.h-10};
-  box(mark,active?SDL_Color{95,65,42,255}:Inset);outline(mark,active?Accent:Rail);
-  centerText(active?"开":"关",mark,12,active?GoldColor:Muted);
- };
- toggle({X+246,Y+81,210,37},"显示移动路径",&ClientSettings::showPath);
- toggle({X+246,Y+132,210,37},"显示战斗网格",&ClientSettings::battleGrid);
- toggle({X+246,Y+183,210,37},"城镇建筑描边",&ClientSettings::townOutlines);
-
- choice({X+140,Y+281,78,30},settings_.muted?"取消静音":"静音",settings_.muted,[this]{
-  settings_.muted=!settings_.muted;applyOptions();
- },"切换静音（F10）");
- for(int kind=0;kind<2;++kind){
-  const auto track=volumeTrack(kind);
-  const int selected=kind?settings_.effects:settings_.music;
-  const char* label=kind?"音效音量":"音乐音量";
-  text(label,track.x,track.y-20,13,Muted);
-  rightText(std::to_string(selected)+" / 9",{track.x+115,track.y-23,75,23},12,settings_.muted?Muted:GoldColor);
-  box({track.x,track.y+15,track.w,7},Rail);
-  for(int level=0;level<10;++level){
-   const SDL_Rect r{track.x+level*19,track.y,19,track.h};
-   box({r.x+2,r.y+15,r.w-3,7},!settings_.muted&&level<=selected?Accent:PanelColor);
-   if(level==selected){
-    box({r.x+6,r.y+7,8,23},PanelColor);
-    outline({r.x+6,r.y+7,8,23},settings_.muted?Muted:GoldColor);
-   }
-   button(r,"",[this,kind,level]{
-    (kind?settings_.effects:settings_.music)=level;applyOptions();
-    if(kind&&audio_)audio_->effect("button.wav");
-   },true,true,std::string(label)+" "+std::to_string(level)+" / 9，支持拖动");
-  }
+  toggle(SettingY+155,"显示移动路径",&ClientSettings::showPath,"显示英雄路线，需再次点击确认移动");
+  toggle(SettingY+155+SettingStep,"城镇建筑描边",&ClientSettings::townOutlines,"鼠标指向城镇建筑时显示轮廓");
+ }else{
+  heading(ContentY+9,"战场显示");
+  toggle(SettingY,"显示六角网格",&ClientSettings::battleGrid,"切换战场六边格显示（F6）");
+  toggle(SettingY+SettingStep,"移动范围阴影",&ClientSettings::battleReachable,"标出当前部队可以移动到的格子");
+  toggle(SettingY+2*SettingStep,"显示部队生命条",&ClientSettings::battleHealthBars,"在战场的数量牌下方显示部队生命条");
+  if(tabletFrontEnd_)toggle(SettingY+3*SettingStep,"显示行动顺序",&ClientSettings::battleTurnOrderVisible,"显示战场上方的行动顺序与单位查看入口");
  }
 
- if(toastUntil_>SDL_GetTicks64())text(toast_,X+248,Y+241,11,GoldColor,213);
+ if(toastUntil_>SDL_GetTicks64()){
+  const SDL_Rect message{X+248,Y+204,205,82};
+  SDL_RenderSetClipRect(renderer_,&message);
+  text(toast_,message.x,message.y,11,GoldColor,message.w);
+  SDL_RenderSetClipRect(renderer_,nullptr);
+ }
  saveControl({X+246,Y+298,99,48},"载入进度",SaveIcon::Folder,[this]{openMenuLoad();},true,"打开本地存档列表");
  saveControl({X+357,Y+298,99,48},"保存进度",SaveIcon::Disk,[this]{openMenuSave();},sessionActive_,
              sessionActive_?"为当前进度命名并保存":"开始或读入游戏后可保存");
- choice({X+246,Y+357,210,47},"返回主菜单",true,[this]{scene=Scene::Menu;menuView_=MenuView::Main;focus_=-1;},"回到主菜单，可用 Esc 继续当前游戏");
- const SDL_Rect quit{X+246,Y+415,99,47};
- box(quit,{82,43,37,255});outline(quit,{175,112,79,255});
- button(quit,"退出游戏",[this]{requestQuit();},true,true,"退出游戏（Q）");
- const int x=quit.x+12,y=quit.y+17;
- outline({x,y,9,13},Muted);
- SDL_SetRenderDrawColor(renderer_,GoldColor.r,GoldColor.g,GoldColor.b,GoldColor.a);
- SDL_RenderDrawLine(renderer_,x+4,y+6,x+15,y+6);
- SDL_RenderDrawLine(renderer_,x+12,y+3,x+15,y+6);
- SDL_RenderDrawLine(renderer_,x+12,y+9,x+15,y+6);
- centerText("退出游戏",{quit.x+30,quit.y,quit.w-33,quit.h},12,GoldColor);
+ choice({X+246,Y+357,210,47},"返回主菜单",false,[this]{
+  scene=Scene::Menu;menuView_=MenuView::Main;focus_=-1;
+ },"回到主菜单，可用 Esc 继续当前游戏");
+ saveControl({X+246,Y+415,99,47},"退出游戏",SaveIcon::Exit,[this]{requestQuit();},true,"退出游戏（Q）");
 }
 void Desktop::optionsRenderTests(const std::filesystem::path&directory){
  auto check=[](bool ok,const char*message){if(!ok)throw std::runtime_error(message);};
  auto shot=[&](const char*name){toastUntil_=0;render();check(screenshot(directory/(std::string(name)+".png")),"Options screenshot failed");};
  auto mouse=[this](Uint32 type,int x,int y){SDL_Event e{};e.type=type;if(type==SDL_MOUSEMOTION){e.motion.x=x;e.motion.y=y;}else{e.button.button=SDL_BUTTON_LEFT;e.button.x=x;e.button.y=y;}handleEvent(e);};
+ auto selectTab=[&](OptionsTab tab){
+  click({TabX+TabStep*int(tab)+TabWidth/2,TabY+17},false);
+  check(optionsTab_==tab,"Options tab did not open");
+  render();
+ };
  settings_=ClientSettings{};game=Game::create();scene=Scene::Adventure;marching_=false;route_.clear();camX_=4.5f;camY_=20.5f;auto before=game.toJson();std::string originalTheme=audioTheme();key(SDLK_o,KMOD_NONE);
  check(scene==Scene::Options&&optionsReturn_==Scene::Adventure&&audioTheme()==originalTheme,"Options did not preserve parent music context");shot("options-default");
  const bool previousSession=sessionActive_;
@@ -224,13 +264,17 @@ void Desktop::optionsRenderTests(const std::filesystem::path&directory){
  game=Game::create();sessionActive_=false;scene=Scene::Menu;key(SDLK_s,KMOD_NONE);
  check(manual.load(saveDir_/"manual.json",saveError)&&manual.toJson()==changed,"A cold menu overwrote the existing manual save");
  sessionActive_=previousSession;scene=Scene::Adventure;openOptions();toastUntil_=0;render();
- click({X+29,Y+370},false);check(settings_.music==0&&game.toJson()==before,"Music volume changed game state");render();auto track=volumeTrack(1);
+ const auto music=volumeTrack(0);
+ click({music.x+1,music.y+15},false);check(settings_.music==0&&game.toJson()==before,"Music volume changed game state");render();auto track=volumeTrack(1);
  mouse(SDL_MOUSEBUTTONDOWN,track.x+5,track.y+10);check(optionsDragging_==1,"Effects volume did not capture mouse");mouse(SDL_MOUSEMOTION,track.x+1000,track.y+10);mouse(SDL_MOUSEBUTTONUP,track.x+1000,track.y+10);
  check(settings_.effects==9&&optionsDragging_<0&&scene==Scene::Options&&game.toJson()==before,"Effects volume drag triggered another control");
  mouse(SDL_MOUSEBUTTONDOWN,track.x+10,track.y+10);SDL_Event lost{};lost.type=SDL_WINDOWEVENT;lost.window.event=SDL_WINDOWEVENT_FOCUS_LOST;handleEvent(lost);check(optionsDragging_<0&&!mouseLeftDown_&&pressedButton_<0,"Focus loss retained volume capture");
- key(SDLK_END,KMOD_SHIFT);click({X+175,Y+296},false);
+ key(SDLK_END,KMOD_SHIFT);click({ContentX+95,SettingY+75},false);
  check(settings_.muted&&settings_.effects==9,"Volume keyboard or mute control failed");shot("options-muted");key(SDLK_F10,KMOD_NONE);
- click({X+35,Y+111},false);click({X+185,Y+175},false);click({X+250,Y+99},false);click({X+250,Y+193},false);
+ selectTab(OptionsTab::Adventure);
+ check(volumeTrack(0).w==0&&volumeTrack(1).w==0,"Adventure remains clickable as an unseen volume slider");
+ click({X+35,SettingY+17},false);click({X+185,SettingY+104},false);
+ click({ContentX+46,SettingY+170},false);click({ContentX+46,SettingY+170+SettingStep},false);
  check(settings_.heroSpeed==0&&settings_.scrollSpeed==2&&!settings_.showPath&&!settings_.townOutlines,"Client options did not change");shot("options-changed");
  ClientSettings saved;std::string error;check(saved.load(saveDir_/"client-options.json",error)&&saved==settings_,"Client options did not persist");key(SDLK_ESCAPE,KMOD_NONE);check(scene==Scene::Adventure&&game.toJson()==before,"Closing options changed game state");
  render();Point goal=mapScreen({4,21});click(goal,false);check(marching_&&!route_.empty(),"Disabling move paths did not start movement on the first click");shot("adventure-no-move-path");
@@ -243,9 +287,27 @@ void Desktop::optionsRenderTests(const std::filesystem::path&directory){
  armyReturn_=Scene::Town;splitReturn_=Scene::Army;scene=Scene::Split;check(audioTheme()=="town.castle","Auxiliary split lost its town music context");
  game.startBattle(15);scene=Scene::Battle;check(audioTheme()=="combat.1","Battle did not select combat music");openOptions();
  check(audioTheme()=="combat.1","Battle options interrupted combat music");
- auto battleState=game.toJson();render();click({X+250,Y+148},false);
+ const auto battleState=game.toJson();
+ tabletFrontEnd_=true;
+ render();check(optionsTab_==OptionsTab::Battle,"Opening options in combat did not select the Battle tab");
+ selectTab(OptionsTab::General);
+ selectTab(OptionsTab::Battle);
+ click({ContentX+75,SettingY+17},false);
  check(!settings_.battleGrid&&game.toJson()==battleState,"Battle grid option changed the combat state");
  shot("options-battle");
+ for(int row=1;row<=3;++row)click({ContentX+75,SettingY+17+row*SettingStep},false);
+ check(!settings_.battleReachable&&!settings_.battleHealthBars&&!settings_.battleTurnOrderVisible&&game.toJson()==battleState,
+       "Battle display settings affected combat state or did not toggle");
+ check(saved.load(saveDir_/"client-options.json",error)&&saved==settings_,"Battle display options were not persisted");
+ const auto olderOptions=saveDir_/"client-options-before-battle-tabs.json";
+ std::ofstream(olderOptions)<<R"({"version":1,"music":3,"effects":4,"muted":false})";
+ check(saved.load(olderOptions,error)&&saved.music==3&&saved.effects==4&&saved.battleReachable&&
+       saved.battleHealthBars&&saved.battleTurnOrderVisible,"Earlier options were not loaded with safe defaults");
+ key(SDLK_ESCAPE,KMOD_NONE);render();
+ const auto queueButton=[](const auto& b){return b.hint.starts_with("查看")&&b.hint.find(" · 数量 ")!=std::string::npos;};
+ check(std::none_of(buttons_.begin(),buttons_.end(),queueButton)&&game.toJson()==battleState,
+       "Hiding the action queue retained clickable queue controls or changed combat");
+ tabletFrontEnd_=tablet;
  scene=Scene::Menu;check(audioTheme()=="menu.main","Main menu retained the suspended battle theme");
  game.battle.reset();game.report.emplace();scene=Scene::Report;game.result=1;game.report->won=true;check(audioTheme()=="report.scenario-win","Scenario victory used ordinary battle music");
  game.result=-1;game.report->won=false;check(audioTheme()=="report.ultimate-loss","Scenario defeat used ordinary battle music");
@@ -262,7 +324,9 @@ void Desktop::optionsRenderTests(const std::filesystem::path&directory){
   scene=Scene::Adventure;render();nativeMouse(SDL_MOUSEMOTION,raw({100,100}));nativeClick({727+canvasLogicalSize().x-800,308});
   check(scene==Scene::Options&&optionsReturn_==Scene::Adventure,"Native computer button used a stale hover or release position");
   shot(size.x==1280?"options-wide":"options-small");
-  nativeMouse(SDL_MOUSEBUTTONDOWN,raw({190,430}));nativeMouse(SDL_MOUSEMOTION,raw({292,430}));nativeMouse(SDL_MOUSEBUTTONUP,{1,1});
+  const auto musicTrack=volumeTrack(0);
+  nativeMouse(SDL_MOUSEBUTTONDOWN,raw({musicTrack.x+2,musicTrack.y+15}));
+  nativeMouse(SDL_MOUSEMOTION,raw({musicTrack.x+104,musicTrack.y+15}));nativeMouse(SDL_MOUSEBUTTONUP,{1,1});
   check(settings_.music==5&&optionsDragging_<0&&!mouseLeftDown_,"Native volume drag lost its motion or release position");
   key(SDLK_ESCAPE,KMOD_NONE);render();auto state=game.toJson();nativeMouse(SDL_MOUSEBUTTONDOWN,{0,0});nativeMouse(SDL_MOUSEBUTTONUP,{0,0});
   check(scene==Scene::Adventure&&game.toJson()==state,"Outside native click changed the game");
