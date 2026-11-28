@@ -1,4 +1,5 @@
 #include "h3/renderer.hpp"
+#include "adventure_toolbar_icons.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -462,48 +463,28 @@ void Desktop::adventure(){
   constexpr int desktopY[]={197,229,261,293,325,358};
   const SDL_Rect r{680+dx+std::max(0,column)*32,tablet?197+row*commandStep:desktopY[row],
                    column<0?63:31,tablet?commandStep-2:row==4?28:row==5?29:30};
-  const bool searchPlate=row==(tablet?4:0)&&column==(tablet?0:1);
-  if(tablet||searchPlate){
-   // Supplemental controls share the existing toolbar's button dimensions.
-   bool painted=false;
-   if(row<4&&!searchPlate)painted=originalImage("advmap.pcx",r,SDL_Rect{680+column*32,desktopY[row],31,30});
-   else if(row>=6){const int legacy=row-2;painted=originalImage("advmap.pcx",r,SDL_Rect{680,desktopY[legacy],63,legacy==4?28:29});}
-   if(!painted){
-    if(!originalImage("advmap.pcx",r,SDL_Rect{10,578,56,18}))box(r,ClassicBlue);
-    outline(r,ClassicGold);
-    const int x=r.x+r.w/2,y=r.y+r.h/2;
-    if(searchPlate){
-     const int lensX=x-3,lensY=y-3;
-     constexpr int ring[][2]={{-7,-3},{-3,-7},{3,-7},{7,-3},{7,3},{3,7},{-3,7},{-7,3},{-7,-3}};
-     SDL_SetRenderDrawColor(renderer_,ChromeText.r,ChromeText.g,ChromeText.b,255);
-     for(int index=1;index<9;++index)
-      SDL_RenderDrawLine(renderer_,lensX+ring[index-1][0],lensY+ring[index-1][1],lensX+ring[index][0],lensY+ring[index][1]);
-     for(int offset=0;offset<3;++offset)
-      SDL_RenderDrawLine(renderer_,lensX+5+offset,lensY+5,x+8+offset,y+8);
-    }else if(row==4){
-     box({x-10,y-7,9,14},ChromeText);box({x+1,y-7,10,14},ClassicGold);
-     for(int line:{-4,-1,2}){
-      box({x-8,y+line,5,1},Brown);box({x+3,y+line,6,1},Brown);
-     }
-    }else{
-     auto shape=[this](const std::array<SDL_FPoint,3>& points,SDL_Color color){
-      const SDL_Vertex vertices[]={{points[0],color,{}},{points[1],color,{}},{points[2],color,{}}};
-      SDL_RenderGeometry(renderer_,nullptr,vertices,3,nullptr,0);
-     };
-     const float cx=float(x),cy=float(y);
-     const int direction=column==0?1:-1;
-     const int arrowY=y-3;
-     box({x-2,arrowY-5,5,11},ClassicGold);
-     shape({SDL_FPoint{cx-6,float(arrowY)},{cx+7,float(arrowY)},{cx+.5f,float(arrowY+direction*7)}},ChromeText);
-     box({x-8,y+8,17,2},ClassicGold);
-     box({x-8,y+6,2,3},ChromeText);
-     box({x+7,y+6,2,3},ChromeText);
-    }
+  const bool hovered=inside(r,{mouseX_,mouseY_});
+  const bool tabletIcons=tablet&&row>=3&&row<=5;
+  const bool desktopSearch=!tablet&&row==0&&column==1;
+  bool painted=!tablet&&!desktopSearch;
+  if(tabletIcons||desktopSearch){
+   using adventure_toolbar_icons::Icon;
+   constexpr Icon icons[][2]={{Icon::Puzzle,Icon::Settings},{Icon::Search,Icon::Codex},{Icon::Save,Icon::Load}};
+   const bool pressed=enabled&&hovered&&mouseLeftDown_&&pressedScene_==scene&&pressedButton_==int(buttons_.size());
+   adventure_toolbar_icons::drawPlate(renderer_,r,player,pressed);
+   adventure_toolbar_icons::draw(renderer_,{r.x+2,r.y+2+int(pressed),r.w-4,r.h-4},
+                                 tabletIcons?icons[row-3][column]:Icon::Search);
+   painted=true;
+  }else if(tablet){
+   if(row<3)painted=originalImage("advmap.pcx",r,SDL_Rect{680+column*32,desktopY[row],31,30});
+   else{
+    const int legacy=row-2;
+    painted=originalImage("advmap.pcx",r,SDL_Rect{680,desktopY[legacy],63,legacy==4?28:29});
    }
   }
-  if(!enabled)box(r,{0,0,0,115});
-  button(r,caption,std::move(action),enabled,true,hint);
-  if(inside(r,{mouseX_,mouseY_}))rollover=hint;
+  if(painted&&!enabled)box(r,{0,0,0,115});
+  button(r,caption,std::move(action),enabled,painted,hint);
+  if(hovered)rollover=hint;
  };
  control(0,0,"王国","王国总览：查看英雄、城镇、驻军与日收入",[this]{scene=Scene::Overview;overviewPage_=0;});
  if(tablet)control(0,1,"图层",game.mapLevels==2?"当前为"+std::string(game.mapLevel?"地下":"地上")+"层；通过地下通道抵达另一层":"地上/地下切换：本地图没有地下层",[]{},false);

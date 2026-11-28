@@ -229,16 +229,56 @@ void Desktop::touchRenderTests(const std::filesystem::path& directory){
   if(scene==Scene::Adventure)check(r.x>=map.x+map.w,"An iPad action overlaps the adventure map viewport");
   return Point{r.x+r.w/2,r.y+r.h/2};
  };
- tap(controlCenter("系统选项"));
- check(scene==Scene::Options&&game.toJson()==state,"The iPad options tap triggered gameplay");
- key(SDLK_ESCAPE,KMOD_NONE);render();
+ // Tap the two intended slots in each of the three tablet command rows.
+ auto tapSidebar=[&](Point point,const char* hint,bool enabled=true){
+  const auto button=std::find_if(buttons_.begin(),buttons_.end(),[&](const Button& control){
+   return contains(control.rect,point)&&control.hint.starts_with(hint);
+  });
+  if(scene!=Scene::Adventure||point.x<map.x+map.w||button==buttons_.end()||button->enabled!=enabled)
+   throw std::runtime_error(std::string("Unexpected iPad sidebar slot or availability: ")+hint);
+  tap(point);
+ };
+ struct SidebarScreen {Point entry;const char* hint;Scene target;Point close;};
+ constexpr SidebarScreen screens[]={
+  {{1028,311},"藏宝图",Scene::Puzzle,{705,552}},
+  {{1060,311},"系统选项",Scene::Options,{566,494}},
+  {{1028,344},"搜索此层",Scene::MapSearch,{279,514}},
+  {{1060,344},"查看英雄、生物",Scene::Codex,{733,35}},
+ };
+ const auto searchFinger=raw(screens[2].entry);
+ finger(SDL_FINGERDOWN,1,searchFinger);
+ render();
+ check(scene==Scene::Adventure&&pressedScene_==Scene::Adventure&&pressedButton_>=0&&
+       buttons_[pressedButton_].hint.starts_with(screens[2].hint),"The iPad search control did not capture the press");
+ check(screenshot(directory/"touch-adventure-tools-pressed.png"),"Pressed tablet toolbar capture failed");
+ finger(SDL_FINGERUP,1,raw({980,344}));
+ render();
+ check(scene==Scene::Adventure&&game.toJson()==state,"Releasing outside the search control triggered an action");
+ for(const auto& screen:screens){
+  tapSidebar(screen.entry,screen.hint);
+  check(scene==screen.target&&game.toJson()==state,"An iPad sidebar tap opened the wrong screen or changed the game");
+  render();tap(screen.close);
+  check(scene==Scene::Adventure&&game.toJson()==state,"An iPad sidebar screen did not return to the unchanged map");
+  render();
+ }
+ flushAutosave();
  const auto previousSaveDirectory=saveDir_;
  saveDir_=directory/"test-saves"/"ipad-adventure";
- tap(controlCenter("将当前进度写入快速存档"));
+ constexpr Point quickSave{1028,377},loadList{1060,377};
+ tapSidebar(quickSave,"将当前进度写入快速存档");
  Game saved;
  std::string saveError;
  check(saved.load(saveDir_/"manual.json",saveError)&&saved.toJson()==state,"The iPad sidebar quick-save did not write the current map state");
- render();tap(controlCenter("打开本地存档列表"));
+ check(toast_=="快速存档已保存。","The iPad sidebar quick-save did not report success");
+ sessionActive_=false;toast_.clear();toastUntil_=0;render();
+ check(screenshot(directory/"touch-adventure-tools-disabled.png"),"Disabled tablet toolbar capture failed");
+ tapSidebar(quickSave,"将当前进度写入快速存档",false);
+ check(scene==Scene::Adventure&&toast_.empty()&&game.toJson()==state,"Unavailable iPad sidebar quick-save handled a tap");
+ render();tapSidebar(loadList,"打开本地存档列表");
+ check(scene==Scene::Menu&&menuView_==MenuView::Load&&!sessionActive_&&!saveEntries_.empty(),"The inactive iPad sidebar did not allow browsing saves");
+ render();tap(controlCenter("取消读档"));
+ check(scene==Scene::Adventure&&!sessionActive_&&game.toJson()==state,"Browsing the save list started a session or changed the map");
+ sessionActive_=true;render();tapSidebar(loadList,"打开本地存档列表");
  check(scene==Scene::Menu&&menuView_==MenuView::Load,"The iPad sidebar load tap did not open the save list");
  render();tap(controlCenter("读取选中的存档"));
  check(scene==Scene::Adventure&&game.toJson()==state,"The iPad sidebar save/load round trip changed the map state");
