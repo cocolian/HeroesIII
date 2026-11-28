@@ -36,7 +36,13 @@ void Desktop::hintRenderTests(const std::filesystem::path&directory){
  setup(Scene::Adventure);render();auto before=game.toJson();auto r=buttons_.back().rect;hover({r.x+r.w/2,r.y+r.h/2});shot("adventure");check(game.toJson()==before,"Hover changed gameplay or RNG");
  setup(Scene::Options);
  const bool previousSession=sessionActive_;sessionActive_=false;
- render();hover({560,378});
+ render();
+ const auto save=std::find_if(buttons_.begin(),buttons_.end(),[](const Button& button){
+  return button.hint=="开始或读入游戏后可保存";
+ });
+ check(save!=buttons_.end()&&!save->enabled,"System Options Save was missing or enabled without an active session");
+ const auto saveBounds=save->rect;
+ hover({saveBounds.x+saveBounds.w/2,saveBounds.y+saveBounds.h/2});
  check(hintText_.find("开始或读入游戏后可保存")!=std::string::npos&&hintText_.find("不可用")!=std::string::npos,
        "Disabled save did not explain its state");
  shot("disabled-option");sessionActive_=previousSession;

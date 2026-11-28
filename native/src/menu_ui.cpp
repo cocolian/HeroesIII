@@ -550,16 +550,24 @@ void Desktop::menuRenderTests(const std::filesystem::path&directory){
   render();click({640,510},false);
   check(!running_&&!sessionActive_&&preserved.load(saveDir_/"autosave.json",error)&&preserved.toJson()==previousSave.toJson(),
         "Cold iPad Quit did not exit directly or overwrote the previous session");
+  auto clickOptionsQuit=[&]{
+   const auto quit=std::find_if(buttons_.begin(),buttons_.end(),[](const Button& button){
+    return button.hint=="退出游戏";
+   });
+   check(scene==Scene::Options&&quit!=buttons_.end()&&quit->enabled,"System Options Quit is unavailable");
+   const auto r=quit->rect;
+   click({r.x+r.w/2,r.y+r.h/2},false);
+  };
   running_=true;
   sessionActive_=true;scene=Scene::Adventure;openOptions();render();
-  click({455,490},false);
+  clickOptionsQuit();
   check(running_&&menuView_==MenuView::ConfirmQuit&&game.toJson()==latest,
         "iPad Quit skipped confirmation or changed progress");
   check(menuContext_.texture!=nullptr,"Quit lost the current options screen");
   shot("menu-ipad-quit-confirmation");
   click({290,350},false);
   check(scene==Scene::Options&&sessionActive_&&!menuContext_.texture,"Cancel Quit did not restore System Options");
-  render();click({455,490},false);render();
+  render();clickOptionsQuit();render();
   const auto validSaveDir=saveDir_;saveDir_/="manual.json";
   click({500,350},false);saveDir_=validSaveDir;
   check(running_&&sessionActive_&&menuView_==MenuView::ConfirmQuit&&!toast_.empty(),
@@ -572,7 +580,7 @@ void Desktop::menuRenderTests(const std::filesystem::path&directory){
   running_=true;sessionActive_=true;game=Game::create();game.startBattle(15);
   check(game.battle.has_value(),"Quit fixture could not create a battle");
   const auto battleSave=game.toJson();
-  scene=Scene::Battle;openOptions();render();click({455,490},false);render();click({500,350},false);
+  scene=Scene::Battle;openOptions();render();clickOptionsQuit();render();click({500,350},false);
   check(!running_&&!sessionActive_&&preserved.load(saveDir_/"autosave.json",error)&&preserved.toJson()==battleSave,
         "Confirmed iPad Quit did not preserve the active battle");
   running_=true;

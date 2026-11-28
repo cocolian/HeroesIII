@@ -65,7 +65,7 @@ private:
  std::unique_ptr<AudioEngine> audio_;ClientSettings settings_;Scene optionsReturn_=Scene::Menu;int optionsDragging_=-1;uint64_t scrollTick_=0;std::optional<Point> nativePointer_;
  enum class OptionsTab { General, Adventure, Battle };
  OptionsTab optionsTab_=OptionsTab::General;
- static constexpr SDL_Rect OptionsPanelBounds{144,59,512,476};
+ static constexpr SDL_Rect OptionsPanelBounds{77,42,646,516};
  enum class MenuView {Main,NewGame,Scores,Credits,LoadMode,Load,Save,ConfirmQuit};MenuView menuView_=MenuView::Main;
  bool sessionActive_=false;
  Scene quitReturn_=Scene::Menu;

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <fstream>
 #include <stdexcept>
+#include <tuple>
 
 namespace h3 {
 namespace {
@@ -238,12 +239,12 @@ void Desktop::touchRenderTests(const std::filesystem::path& directory){
    throw std::runtime_error(std::string("Unexpected iPad sidebar slot or availability: ")+hint);
   tap(point);
  };
- struct SidebarScreen {Point entry;const char* hint;Scene target;Point close;};
+ struct SidebarScreen {Point entry;const char* hint;Scene target;const char* closeHint;};
  constexpr SidebarScreen screens[]={
-  {{1028,311},"藏宝图",Scene::Puzzle,{705,552}},
-  {{1060,311},"系统选项",Scene::Options,{566,494}},
-  {{1028,344},"搜索此层",Scene::MapSearch,{279,514}},
-  {{1060,344},"查看英雄、生物",Scene::Codex,{733,35}},
+  {{1028,311},"藏宝图",Scene::Puzzle,"关闭藏宝图"},
+  {{1060,311},"系统选项",Scene::Options,"确认选项并返回上一界面"},
+  {{1028,344},"搜索此层",Scene::MapSearch,"取消"},
+  {{1060,344},"查看英雄、生物",Scene::Codex,"关闭当前界面，返回上一界面"},
  };
  const auto searchFinger=raw(screens[2].entry);
  finger(SDL_FINGERDOWN,1,searchFinger);
@@ -257,7 +258,27 @@ void Desktop::touchRenderTests(const std::filesystem::path& directory){
  for(const auto& screen:screens){
   tapSidebar(screen.entry,screen.hint);
   check(scene==screen.target&&game.toJson()==state,"An iPad sidebar tap opened the wrong screen or changed the game");
-  render();tap(screen.close);
+  render();
+  if(screen.target==Scene::Options){
+   for(const auto& [hint,tab,file]:std::array{
+        std::tuple{"显示冒险地图设置",OptionsTab::Adventure,"touch-options-adventure.png"},
+        std::tuple{"显示战斗设置",OptionsTab::Battle,"touch-options-battle.png"},
+        std::tuple{"显示常规设置",OptionsTab::General,"touch-options-general.png"}}){
+    tap(controlCenter(hint));render();
+    check(optionsTab_==tab&&game.toJson()==state,"Tapping an iPad options tab changed the game or opened the wrong page");
+    check(screenshot(directory/file),"iPad options capture failed");
+   }
+   const int previousVolume=settings_.music;
+   const auto track=volumeTrack(0);
+   const int y=track.y+track.h/2;
+   const auto low=raw({track.x+3,y}),high=raw({track.x+track.w-3,y});
+   finger(SDL_FINGERDOWN,1,low);finger(SDL_FINGERMOTION,1,high);finger(SDL_FINGERUP,1,high);
+   check(settings_.music==9&&optionsDragging_<0&&game.toJson()==state,"iPad volume drag failed or changed the game");
+   tap({track.x+track.w*(2*previousVolume+1)/20,y});
+   check(settings_.music==previousVolume,"iPad volume tap did not restore the selected level");
+   render();
+  }
+  tap(controlCenter(screen.closeHint));
   check(scene==Scene::Adventure&&game.toJson()==state,"An iPad sidebar screen did not return to the unchanged map");
   render();
  }
