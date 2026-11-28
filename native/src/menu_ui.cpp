@@ -90,7 +90,22 @@ bool Desktop::menuSaveExists(int slot)const{
  return std::filesystem::is_regular_file(saveDir_/(slot==0?"manual.json":"autosave.json"),error);
 }
 void Desktop::openMenuLoad(){
- menuView_=MenuView::Load;menuSaveChoice_=menuSaveExists(0)?0:1;focus_=-1;
+ if(scene==Scene::Menu&&menuView_==MenuView::Load)return;
+ menuLoadReturn_=scene;
+ marching_=false;
+ cancelPointer();
+ flushAutosave();
+ scene=Scene::Menu;
+ menuView_=MenuView::Load;
+ menuSaveChoice_=menuSaveExists(0)?0:1;
+ focus_=-1;
+ toastUntil_=0;
+}
+void Desktop::closeMenuLoad(){
+ scene=menuLoadReturn_;
+ menuView_=MenuView::Main;
+ focus_=-1;
+ toastUntil_=0;
 }
 void Desktop::menuLoad(){
  constexpr SDL_Color Gold{236,213,130,255},Muted{175,166,150,255};
@@ -105,16 +120,34 @@ void Desktop::menuLoad(){
   if(menuSaveChoice_==slot&&available)outline(row,Gold);
  }
  centerText("先选存档，再点击读取。",{427,295,326,27},13,Muted);
- originalButton({453,514,64,32},"icancel.def",0,[this]{menuView_=MenuView::Main;focus_=-1;});
+ originalButton({453,514,64,32},"icancel.def",0,[this]{closeMenuLoad();},true,-1,"取消读档，返回上一界面（Esc）");
  originalButton({653,514,64,32},"iokay.def",0,[this]{load(menuSaveChoice_==1,false);},
                 menuSaveExists(menuSaveChoice_),-1,"读取选中的存档（Enter）");
 }
 void Desktop::menu(){
  frontEndBackdrop("gamselbk");
+ if(menuView_==MenuView::NewGame){
+  panel({188,176,424,248});
+  centerText("新游戏",{214,193,372,42},24);
+  button({234,258,332,54},"单人场景",[this]{
+   mapsFromMenu_=true;mapsAdvanced_=false;scene=Scene::Maps;
+   mapPage_=selectedMap_/6;focus_=-1;
+  });
+  button({294,350,212,39},"返回主菜单",[this]{menuView_=MenuView::Main;focus_=-1;});
+  return;
+ }
+ if(menuView_==MenuView::ConfirmQuit){
+  panel({172,210,456,188});
+  centerText("结束游戏？",{194,223,412,40},24);
+  centerText(sessionActive_?"当前进度将写入自动存档。":"确认结束游戏。",{194,274,412,30},15);
+  button({218,329,152,40},"取消",[this]{cancelQuit();});
+  button({430,329,152,40},sessionActive_?"保存并退出":"确认退出",[this]{finishQuit();});
+  return;
+ }
  if(menuView_==MenuView::Quit){
   panel({156,228,488,191});
-  centerText("退出游戏",{178,242,444,46},24);
-  centerText("已停止行军。请从屏幕底边向上滑回主屏幕。",{176,302,448,34},15);
+  centerText(quitSaved_?"进度已保存，本局已结束":"游戏已结束",{178,242,444,46},23);
+  centerText("从屏幕底边上滑可回到 iPad 主屏幕。",{176,302,448,34},15);
   button({313,357,174,39},"返回主菜单",[this]{cancelQuit();});
   return;
  }
@@ -139,7 +172,27 @@ void Desktop::menu(){
  menuButton(Items[4].rect,Items[4].asset,[this]{requestQuit();});
 }
 void Desktop::requestQuit(){
- marching_=false;cancelPointer();flushAutosave();
+ if(!tabletFrontEnd_){finishQuit();return;}
+ if(scene==Scene::Menu&&(menuView_==MenuView::ConfirmQuit||menuView_==MenuView::Quit))return;
+ marching_=false;cancelPointer();
+ quitReturn_=scene;quitReturnMenu_=menuView_;
+ scene=Scene::Menu;menuView_=MenuView::ConfirmQuit;focus_=-1;
+}
+void Desktop::finishQuit(){
+ marching_=false;cancelPointer();
+ // Finish prior snapshots before writing the most recent state to the same file.
+ if(autosave_)autosave_->flush();
+ if(sessionActive_){
+  std::string error;
+  if(!game.save(saveDir_/"autosave.json",error)){
+   say("退出前存档失败："+error);
+   return;
+  }
+ }
+ if(autosave_)autosave_->takeError();
+ autosaveDirty_=false;
+ quitSaved_=sessionActive_;sessionActive_=false;
+ route_.clear();destination_.reset();autoCombat_=false;battleMotion_.clear();
  if(!tabletFrontEnd_){running_=false;return;}
 #ifdef __IPHONEOS__
  SDL_SetHint(SDL_HINT_IOS_HIDE_HOME_INDICATOR,"0");
@@ -147,15 +200,19 @@ void Desktop::requestQuit(){
  scene=Scene::Menu;menuView_=MenuView::Quit;focus_=-1;
 }
 void Desktop::cancelQuit(){
+ if(menuView_==MenuView::ConfirmQuit){
+  scene=quitReturn_;menuView_=quitReturnMenu_;focus_=-1;toastUntil_=0;
+  return;
+ }
 #ifdef __IPHONEOS__
  SDL_SetHint(SDL_HINT_IOS_HIDE_HOME_INDICATOR,"2");
 #endif
- menuView_=MenuView::Main;focus_=-1;
+ menuView_=MenuView::Main;focus_=-1;toastUntil_=0;
 }
 void Desktop::openNewGame(){
- mapsFromMenu_=tabletFrontEnd_;
- scenarioFromMaps_=false;
- scene=mapsFromMenu_?Scene::Maps:Scene::Scenario;
+ mapsFromMenu_=mapsAdvanced_=false;
+ if(tabletFrontEnd_){scene=Scene::Menu;menuView_=MenuView::NewGame;}
+ else scene=Scene::Scenario;
  mapPage_=selectedMap_/6;focus_=-1;
 }
 void Desktop::menuRenderTests(const std::filesystem::path&directory){
@@ -190,7 +247,7 @@ void Desktop::menuRenderTests(const std::filesystem::path&directory){
  SDL_SetWindowSize(window_,800,600);render();key(SDLK_i,KMOD_NONE);check(scene==Scene::Codex,"Codex lost its menu keyboard access");scene=Scene::Menu;render();key(SDLK_h,KMOD_NONE);check(menuView_==MenuView::Scores,"Original H hotkey did not open High Score");key(SDLK_ESCAPE,KMOD_NONE);key(SDLK_c,KMOD_NONE);check(menuView_==MenuView::Credits,"Original C hotkey did not open Credits");key(SDLK_ESCAPE,KMOD_NONE);
  const bool tablet=tabletFrontEnd_;tabletFrontEnd_=false;
  render();click({640,510},false);
- check(!running_,"Original Quit did not exit");running_=true;
+ check(!running_&&!sessionActive_,"Desktop Quit did not end the session");running_=true;
  check(game.toJson()==before,"Menu navigation changed game state or RNG");
  tabletFrontEnd_=true;SDL_SetWindowSize(window_,1133,744);
  scene=Scene::Menu;menuView_=MenuView::Main;shot("menu-ipad-fullbleed");
@@ -210,16 +267,48 @@ void Desktop::menuRenderTests(const std::filesystem::path&directory){
  };
  bool edges=colorfulEdge(2)&&colorfulEdge(outputW-3);SDL_FreeSurface(pixels);
  check(edges,"iPad menu has black bands at screen edges");
- click({600,80},false);check(scene==Scene::Maps&&mapsFromMenu_,"iPad New Game did not open the map list directly");
+ click({600,80},false);check(scene==Scene::Menu&&menuView_==MenuView::NewGame,"iPad New Game did not open the mode chooser");
+ shot("menu-ipad-new-game");
+ click({400,280},false);check(scene==Scene::Maps&&mapsFromMenu_,"iPad single-player entry did not open the scenario list");
  selectMap(0);render();click({475,560},false);
- check(scene==Scene::Scenario&&scenarioFromMaps_,"iPad map list lost optional opening settings");
- key(SDLK_ESCAPE,KMOD_NONE);check(scene==Scene::Maps,"Opening settings did not return to the map list");
- key(SDLK_ESCAPE,KMOD_NONE);check(scene==Scene::Menu&&!mapsFromMenu_,"iPad map list could not return to the menu");
- render();marching_=true;click({640,510},false);
- check(running_&&!marching_&&menuView_==MenuView::Quit&&game.toJson()==before,
-       "iPad Quit failed to pause safely");
- shot("menu-ipad-quit");key(SDLK_ESCAPE,KMOD_NONE);check(menuView_==MenuView::Main,"iPad exit screen could not return to the menu");
- tabletFrontEnd_=tablet;scenarioFromMaps_=false;
+ check(scene==Scene::Maps&&mapsAdvanced_,"iPad advanced options did not stay in the scenario list");
+ key(SDLK_ESCAPE,KMOD_NONE);check(scene==Scene::Maps&&!mapsAdvanced_,"Opening settings did not return to the map list");
+ key(SDLK_ESCAPE,KMOD_NONE);
+ check(scene==Scene::Menu&&menuView_==MenuView::NewGame&&!mapsFromMenu_,"iPad map list could not return to the mode chooser");
+ key(SDLK_ESCAPE,KMOD_NONE);check(menuView_==MenuView::Main,"iPad mode chooser could not return to the main menu");
+ {
+  Game previousSave;
+  check(previousSave.load(saveDir_/"autosave.json",error),"Quit fixture could not load the existing autosave");
+  game.resources[Gold]+=40;
+  const auto latest=game.toJson();
+  SDL_Event lifecycle{};lifecycle.type=SDL_APP_WILLENTERBACKGROUND;handleEvent(lifecycle);
+  lifecycle.type=SDL_APP_DIDENTERFOREGROUND;handleEvent(lifecycle);
+  Game preserved;
+  check(preserved.load(saveDir_/"autosave.json",error)&&preserved.toJson()==previousSave.toJson(),
+        "Backgrounding the cold menu overwrote an existing autosave");
+  sessionActive_=true;scene=Scene::Adventure;openOptions();render();
+  click({455,490},false);
+  check(running_&&menuView_==MenuView::ConfirmQuit&&game.toJson()==latest,
+        "iPad Quit skipped confirmation or changed progress");
+  shot("menu-ipad-quit-confirmation");
+  click({290,350},false);
+  check(scene==Scene::Options&&sessionActive_,"Cancel Quit did not restore System Options");
+  render();click({455,490},false);render();
+  const auto validSaveDir=saveDir_;saveDir_/="manual.json";
+  click({500,350},false);saveDir_=validSaveDir;
+  check(running_&&sessionActive_&&menuView_==MenuView::ConfirmQuit&&!toast_.empty(),
+        "A failed autosave ended the iPad session");
+  render();click({500,350},false);
+  check(running_&&!sessionActive_&&quitSaved_&&menuView_==MenuView::Quit&&game.toJson()==latest,
+        "Confirmed iPad Quit failed to finish the saved session");
+  check(preserved.load(saveDir_/"autosave.json",error)&&preserved.toJson()==latest,
+        "Confirmed iPad Quit did not save the current state");
+  shot("menu-ipad-quit");key(SDLK_ESCAPE,KMOD_NONE);
+  check(menuView_==MenuView::Main,"iPad exit screen could not return to the menu");
+  key(SDLK_ESCAPE,KMOD_NONE);
+  check(scene==Scene::Menu,"A closed session resumed from the menu");
+ }
+ tabletFrontEnd_=tablet;mapsAdvanced_=false;
  std::ofstream(directory/"menu-audit.json")<<nlohmann::json{{"entries",{"New Game","Load Game","High Score","Credits","Quit"}},{"originalDEFAssets",true},{"localization","original English demo sprites"},{"normalHoverPressedStates",true},{"nativePressRelease",true},{"transparentCornersExcluded",true},{"dragOffCancels",true},{"loadRestoresProgress",true},{"highScoreAndCreditsCorrectDestinations",true},{"scoresScope","Current practice-run result only; original persistent rankings/scoring remain incomplete"},{"originalCanvasSizes",true},{"retinaScreenshot",{2560,1920}},{"wideWindowPoints",{1512,982}},{"gameStateAndRngUnchanged",true}}.dump(2)<<'\n';
  cancelPointer();menuView_=MenuView::Main;settings_=previous;SDL_SetWindowSize(window_,oldW,oldH);game=Game::create();scene=Scene::Town;fixedAnimationTime_=0;mouseX_=mouseY_=-1;focus_=-1;toastUntil_=0;
 }

@@ -42,11 +42,27 @@ const Desktop::ScenarioOpening* Desktop::scenarioOpening(){
  }
  return openingPreview_?&*openingPreview_:nullptr;
 }
+void Desktop::scenarioHeroOption(SDL_Rect card,const ScenarioOpening& opening,bool videoMap){
+ const bool canChooseHero=opening.generatedFaction>=0&&!videoMap;
+ Hero selected=opening.hero;
+ if(videoMap&&scenarioVideoPreset_)heroDefaults(selected,131);
+ else if(canChooseHero&&scenarioHero_>=0)heroDefaults(selected,scenarioHero_);
+ const std::string label=(canChooseHero?(scenarioHero_<0?"默认英雄 · ":"起始英雄 · "):"固定开局 · ")+shownHeroName(selected);
+ if(canChooseHero){
+  button(card,"",[this,faction=opening.generatedFaction]{
+   const int base=faction*16;
+   const int next=scenarioHero_<0?0:scenarioHero_-base+1;
+   scenarioHero_=next>=16?-1:base+next;
+  },true,false,"点击切换同阵营的起始英雄");
+ }else panel(card);
+ centerText(label,{card.x+39,card.y,card.w-47,card.h},12,GoldColor);
+ heroPortrait(selected,{card.x+7,card.y+1,30,card.h-2});
+}
 void Desktop::scenario(){
  frontEndBackdrop("gamselb0");
  panel({12,10,776,53});text("开局选项",34,23,21,GoldColor);
  text("选择起始城镇",195,29,13,Muted);
- button({700,22,65,28},"返回",[this]{scene=scenarioFromMaps_?Scene::Maps:Scene::Menu;sourceSlot_=-1;});
+ button({700,22,65,28},"返回",[this]{scene=Scene::Menu;sourceSlot_=-1;});
  for(int f=0;f<FactionCount;++f){
   SDL_Rect r{35+f%3*245,73+f/3*143,235,133};panel(r);
   art("original/"+Factions[f].background,{r.x+3,r.y+3,229,96},{},false);
@@ -74,71 +90,106 @@ void Desktop::scenario(){
  button({525,510,225,40},playable?(selectedMap_==0?"开始游戏":"开始原图探索"):"暂不支持开始",[this]{startScenario();},playable,false,selectedMap_==0?"使用所选城镇开始边境练习地图（Enter）":"载入真实地图、原始对象与开局；可探索、拾取、占矿和战斗。部分剧情与英雄能力尚未完整支持（Enter）");
  if(videoMap){
   button({275,551,235,27},scenarioVideoPreset_?"视频开局 · 已选":"视频开局 · 元素城 / 200%",[this]{selectScenarioFaction(8);scenarioVideoPreset_=true;},true,false,"按视频选用元素城与鲁雄，以 200% 难度零资源开局");
- }else if(opening){
-  Hero selected=opening->hero;
-  if(canChooseHero&&scenarioHero_>=0)heroDefaults(selected,scenarioHero_);
-  const std::string label=(canChooseHero?(scenarioHero_<0?"默认英雄 · ":"起始英雄 · "):"固定开局 · ")+shownHeroName(selected);
-  const SDL_Rect card{275,551,235,27};
-  if(canChooseHero){
-   button(card,"",[this,faction=opening->generatedFaction]{
-    const int base=faction*16;
-    const int next=scenarioHero_<0?0:scenarioHero_-base+1;
-    scenarioHero_=next>=16?-1:base+next;
-   },true,false,"点击切换同阵营的起始英雄");
-  }else panel(card);
-  centerText(label,{314,551,188,27},12,GoldColor);
-  heroPortrait(selected,{282,552,30,25});
+ }else if(opening)scenarioHeroOption({275,551,235,27},*opening,false);
+ const char*levels[]={"简单 · 50%","普通 · 100%","困难 · 130%","专家 · 160%","不可能 · 200%"};
+ if(selectedMap_==0)centerText("难度 · 练习地图固定",{525,551,225,27},12,Muted);
+ else button({525,551,225,27},"难度："+std::string(levels[scenarioVideoPreset_?4:scenarioDifficulty_]),[this]{scenarioVideoPreset_=false;scenarioDifficulty_=(scenarioDifficulty_+1)%5;},true,false,"切换五档难度；开局资源和电脑收入随难度变化");
+ button({35,551,220,27},"选择场景",[this]{mapsFromMenu_=mapsAdvanced_=false;scene=Scene::Maps;mapPage_=selectedMap_/6;focus_=-1;},true,false,"打开场景列表");
+}
+void Desktop::mapOpeningOptions(){
+ const auto& entry=mapLibrary_["entries"][selectedMap_];
+ const auto* opening=scenarioOpening();
+ if(!opening){
+  text("当前场景没有可用的开局设置。",34,75,13,Muted,318);
+  return;
  }
- const char*levels[]={"简单 · 50%","普通 · 100%","困难 · 130%","专家 · 160%","不可能 · 200%"};button({525,551,225,27},"难度："+std::string(levels[scenarioVideoPreset_?4:scenarioDifficulty_]),[this]{scenarioVideoPreset_=false;scenarioDifficulty_=(scenarioDifficulty_+1)%5;},true,false,"切换原版五档难度；开局资源和电脑的收入修正随难度变化");
- button({35,551,220,27},"选择场景",[this]{if(!scenarioFromMaps_)mapsFromMenu_=false;scene=Scene::Maps;mapPage_=selectedMap_/6;focus_=-1;},true,false,"返回场景列表");
+ text(selectedMap_==0?"起始城镇":"随机城镇阵营偏好",34,68,15,GoldColor);
+ for(int faction=0;faction<FactionCount;++faction){
+  const SDL_Rect choice{28+(faction%3)*111,108+(faction/3)*63,103,48};
+  button(choice,Factions[faction].name,[this,faction]{
+   if(faction!=scenarioFaction_)selectScenarioFaction(faction);
+  });
+  if(faction==scenarioFaction_)outline(choice,GoldColor);
+ }
+ if(selectedMap_!=0)text("可用阵营由场景规则决定。",34,300,12,Muted);
+ text("起始英雄",34,345,15,GoldColor);
+ const bool videoMap=entry["id"]=="dead-and-buried-1";
+ scenarioHeroOption({28,377,326,37},*opening,videoMap);
+ if(videoMap)button({28,433,326,39},scenarioVideoPreset_?"视频开局 · 已选":"视频开局 · 元素城 / 200%",[this]{
+  selectScenarioFaction(8);scenarioVideoPreset_=true;
+ },true,false,"按视频预设开始场景");
+}
+void Desktop::leaveMapLibrary(){
+ if(mapsAdvanced_)mapsAdvanced_=false;
+ else{
+  scene=mapsFromMenu_?Scene::Menu:Scene::Scenario;
+  mapsFromMenu_=false;
+  sourceSlot_=-1;
+ }
+ focus_=-1;
 }
 void Desktop::mapLibrary(){
  if(!frontEndBackdrop("gamselb1"))frontEndBackdrop("gamselb0");
  if(!frontEndImage("gselpop1",{399,7,370,585}))panel({399,7,370,585});
- panel({10,10,370,533});text("选择场景",34,22,22,GoldColor);
- button({700,22,65,28},"返回",[this]{scene=mapsFromMenu_?Scene::Menu:Scene::Scenario;mapsFromMenu_=false;sourceSlot_=-1;});
- text("场景名称",34,60,12,Muted);rightText("地图尺寸",{282,53,74,24},11,Muted);
- box({28,78,332,1},{161,134,81,255});
- const auto&entries=mapLibrary_["entries"];int pages=(int(entries.size())+5)/6;
- for(int row=0;row<6;++row){
-  int index=mapPage_*6+row;if(index>=int(entries.size()))break;const auto&item=entries[index];
-  SDL_Rect r{28,82+row*58,332,53};
-  const bool selected=index==selectedMap_;
-  box(r,selected?SDL_Color{87,69,39,255}:row%2?SDL_Color{49,38,29,235}:SDL_Color{40,31,24,235});
-  box({r.x,r.y+r.h-1,r.w,1},{108,95,64,255});
-  if(selected){outline(r,GoldColor);box({r.x,r.y,3,r.h},GoldColor);}
-  text(shortened(item["title"],24),r.x+11,r.y+7,14,GoldColor,228);
-  text(shortened(item["variant"],29),r.x+11,r.y+31,10,Muted,223);
-  rightText(std::to_string(item["width"].get<int>())+"×"+std::to_string(item["height"].get<int>()),
-            {r.x+246,r.y+3,74,25},11,selected?GoldColor:Muted);
-  button(r,"",[this,index]{selectMap(index);},true,true,item["title"].get<std::string>()+"："+(index==0?"可开始练习地图":"选择真实地图并开始探索；仍有未实现的原版规则"));
+ panel({10,10,370,533});text(mapsAdvanced_?"高级选项":"选择场景",34,22,22,GoldColor);
+ button({700,22,65,28},"返回",[this]{leaveMapLibrary();});
+ const auto&entries=mapLibrary_["entries"];
+ if(mapsAdvanced_)mapOpeningOptions();
+ else{
+  text("场景名称",34,60,12,Muted);rightText("地图尺寸",{282,53,74,24},11,Muted);
+  box({28,78,332,1},{161,134,81,255});
+  int pages=(int(entries.size())+5)/6;
+  for(int row=0;row<6;++row){
+   int index=mapPage_*6+row;if(index>=int(entries.size()))break;const auto&item=entries[index];
+   SDL_Rect r{28,82+row*58,332,53};
+   const bool selected=index==selectedMap_;
+   box(r,selected?SDL_Color{87,69,39,255}:row%2?SDL_Color{49,38,29,235}:SDL_Color{40,31,24,235});
+   box({r.x,r.y+r.h-1,r.w,1},{108,95,64,255});
+   if(selected){outline(r,GoldColor);box({r.x,r.y,3,r.h},GoldColor);}
+   text(shortened(item["title"],24),r.x+11,r.y+7,14,GoldColor,228);
+   text(shortened(item["variant"],29),r.x+11,r.y+31,10,Muted,223);
+   rightText(std::to_string(item["width"].get<int>())+"×"+std::to_string(item["height"].get<int>()),
+             {r.x+246,r.y+3,74,25},11,selected?GoldColor:Muted);
+   button(r,"",[this,index]{selectMap(index);},true,true,item["title"].get<std::string>()+"："+(index==0?"可开始练习地图":"选择真实地图并开始探索；仍有未实现的原版规则"));
+  }
+  button({35,443,80,28},"上一页",[this]{--mapPage_;focus_=-1;},mapPage_>0);
+  centerText(std::to_string(mapPage_+1)+" / "+std::to_string(pages),{119,444,126,26},13);
+  button({250,443,80,28},"下一页",[this]{++mapPage_;focus_=-1;},mapPage_+1<pages);
+  text(std::to_string(entries.size())+" 个场景",35,490,12,Muted,300);
  }
- button({35,443,80,28},"上一页",[this]{--mapPage_;focus_=-1;},mapPage_>0);
- centerText(std::to_string(mapPage_+1)+" / "+std::to_string(pages),{119,444,126,26},13);
- button({250,443,80,28},"下一页",[this]{++mapPage_;focus_=-1;},mapPage_+1<pages);
- text(std::to_string(entries.size())+" 个场景",35,490,12,Muted,300);
  const auto&item=entries[selectedMap_];
  text(shortened(item["title"],36),414,89,16,GoldColor,340);
  text(std::to_string(item["width"].get<int>())+"×"+std::to_string(item["height"].get<int>())+" · "+(item["levels"].get<int>()==2?"双层":"单层")+" · "+shortened(item["author"],24),414,116,10,Muted);
- SDL_Rect preview{416,137,288,288};box(preview,{13,13,11,255});
+ SDL_Rect preview{453,135,226,226};box(preview,{13,13,11,255});
  if(selectedMap_==0){
   static const auto practice=Game::create();
-  for(int y=0;y<MapH;++y)for(int x=0;x<MapW;++x){const auto&t=*practice.tile({x,y});SDL_Color color=t.terrain==Terrain::Water?SDL_Color{35,77,135,255}:t.terrain==Terrain::Sand?SDL_Color{210,182,120,255}:t.terrain==Terrain::Dirt?SDL_Color{116,82,48,255}:SDL_Color{64,114,48,255};if(t.river)color={62,117,158,255};if(t.road)color={160,127,76,255};box({preview.x+x*8,preview.y+32+y*8,8,8},color);}
+  const int tileSize=std::min(preview.w/MapW,preview.h/MapH);
+  const int left=preview.x+(preview.w-MapW*tileSize)/2,top=preview.y+(preview.h-MapH*tileSize)/2;
+  for(int y=0;y<MapH;++y)for(int x=0;x<MapW;++x){const auto&t=*practice.tile({x,y});SDL_Color color=t.terrain==Terrain::Water?SDL_Color{35,77,135,255}:t.terrain==Terrain::Sand?SDL_Color{210,182,120,255}:t.terrain==Terrain::Dirt?SDL_Color{116,82,48,255}:SDL_Color{64,114,48,255};if(t.river)color={62,117,158,255};if(t.road)color={160,127,76,255};box({left+x*tileSize,top+y*tileSize,tileSize,tileSize},color);}
  }else{
   const auto&previews=item["previews"];mapLevel_=std::clamp(mapLevel_,0,int(previews.size())-1);art(previews[mapLevel_],preview,{},false);
  }
  outline(preview,{140,115,65,255});
+ const std::string description=item.value("description",std::string{});
+ const SDL_Rect descriptionBounds{414,369,342,54};
+ if(!description.empty()&&SDL_RenderSetClipRect(renderer_,&descriptionBounds)==0){
+  text(shortened(description,120),416,374,11,Muted,337);
+  SDL_RenderSetClipRect(renderer_,nullptr);
+ }
  for(int level=0;level<item["levels"].get<int>();++level)button({409+level*98,428,92,22},(level==0?"地上":"地下")+std::string(level==mapLevel_?" · 当前":""),[this,level]{mapLevel_=level;focus_=-1;},true,false,level==0?"预览地上层地形；图中不包含物件和事件":"预览地下层地形；图中不包含物件和事件");
- text("难度",420,468,13,GoldColor);
+ text(selectedMap_==0?"难度 · 练习地图固定":"难度",420,468,13,GoldColor);
  const char* difficulty[]={"50%","100%","130%","160%","200%"};
- for(int index=0;index<5;++index){
+ for(int index=0;selectedMap_!=0&&index<5;++index){
   SDL_Rect r{508+index*32,456,30,63};
   centerText(difficulty[index],{r.x,r.y+49,r.w,14},9,GoldColor);
   button(r,"",[this,index]{scenarioVideoPreset_=false;scenarioDifficulty_=index;},
          true,true,"场景难度 "+std::string(difficulty[index])+"：直接选择，不改变当前游戏");
   if(index==(scenarioVideoPreset_?4:scenarioDifficulty_))outline(r,GoldColor);
  }
- text(selectedMap_==0?"练习地图":"原图探索",415,548,12,Green);
+ if(toastUntil_>SDL_GetTicks64()&&toast_.starts_with("地图载入失败：")){
+  panel({408,346,349,73});
+  text(shortened(toast_,110),421,357,12,{235,182,150,255},323);
+ }
 #ifdef __IPHONEOS__
  button({35,549,220,31},"地图文件已内置",[]{},false,false,"iPad 不支持在访达中打开应用内地图目录");
 #else
@@ -148,8 +199,8 @@ void Desktop::mapLibrary(){
   if(SDL_OpenURL(url.c_str())!=0)say("无法打开地图目录："+std::string(SDL_GetError()));
  },true,false,"在访达中查看安装包内已下载的原始 H3M 文件");
 #endif
+ button({413,543,117,34},mapsAdvanced_?"场景列表":"高级选项",[this]{mapsAdvanced_=!mapsAdvanced_;focus_=-1;});
  if(mapsFromMenu_){
-  button({413,543,117,34},"开局选项",[this]{scenarioFromMaps_=true;scene=Scene::Scenario;focus_=-1;});
   button({535,543,217,34},"开始游戏",[this]{startScenario();},item.value("playable",false),false,"以右侧所选难度开始");
  }else button({535,543,217,34},selectedMap_==0?"使用练习地图":"选择此地图",[this]{scene=Scene::Scenario;focus_=-1;},item.value("playable",false),false,"选择场景后进入开局选项");
 }
@@ -158,6 +209,7 @@ void Desktop::startScenario(){
  showLoading(2);
  Game candidate;if(selectedMap_==0)candidate=Game::create(1999,scenarioFaction_);else{std::string error;if(!candidate.importScenario(root_/entry["scenarioFile"].get<std::string>(),error,scenarioFaction_,scenarioVideoPreset_?131:scenarioHero_,scenarioVideoPreset_?4:scenarioDifficulty_)){say("地图载入失败："+error);return;}}
  showLoading(20);
+ mapsFromMenu_=mapsAdvanced_=false;menuView_=MenuView::Main;sessionActive_=true;
  heroListPage_=townListPage_=0;game=std::move(candidate);visitPopup_.reset();heroDirection_={1,0};battleMotion_.clear();autoCombat_=false;camX_=game.hero.pos.x+.5f;camY_=game.hero.pos.y+.5f;scene=Scene::Adventure;route_.clear();destination_.reset();marching_=false;pendingSpell_=sacrificeTarget_=-1;buildPage_=0;sourceSlot_=-1;recruitUnit_=game.town.faction*14;toastUntil_=0;toast_.clear();mouseX_=mouseY_=-1;scrollTick_=0;mouseLeftDown_=minimapDragging_=drag_=false;armyDrag_.reset();focus_=-1;nativePointer_.reset();persist();settle();
 }
 void Desktop::scenarioPreview(const std::filesystem::path&directory){
@@ -209,7 +261,7 @@ void Desktop::referenceScenarioPreview(const std::filesystem::path& path,const s
 void Desktop::scenarioRenderTests(const std::filesystem::path&directory){
  auto check=[](bool ok,const char*message){if(!ok)throw std::runtime_error(message);};
  int oldW,oldH;SDL_GetWindowSize(window_,&oldW,&oldH);auto previous=settings_;uint64_t clock=1000;
- auto reset=[&]{cancelPointer();battleMotion_.clear();game=Game::create();scene=Scene::Scenario;settings_=ClientSettings{};scenarioFaction_=0;selectMap(0);visitPopup_.reset();route_.clear();destination_.reset();marching_=autoCombat_=false;focus_=-1;mouseX_=mouseY_=-1;toastUntil_=0;fixedAnimationTime_=clock+=1000;};
+ auto reset=[&]{cancelPointer();battleMotion_.clear();game=Game::create();scene=Scene::Scenario;settings_=ClientSettings{};mapsFromMenu_=mapsAdvanced_=false;sessionActive_=false;scenarioFaction_=0;scenarioDifficulty_=1;selectMap(0);visitPopup_.reset();route_.clear();destination_.reset();marching_=autoCombat_=false;focus_=-1;mouseX_=mouseY_=-1;toastUntil_=0;fixedAnimationTime_=clock+=1000;};
  auto raw=[&](Point p){int w,h;SDL_GetWindowSize(window_,&w,&h);auto layout=displayLayout(w,h,w,h,false);return Point{int(std::lround(layout.pointX+(p.x+.5)*layout.pointScale)),int(std::lround(layout.pointY+(p.y+.5)*layout.pointScale))};};
  auto pointer=[&](Uint32 type,Point p){p=raw(p);SDL_Event e{};e.type=type;e.button.button=SDL_BUTTON_LEFT;e.button.x=p.x;e.button.y=p.y;handleNativeEvent(e,true);};
  auto tap=[&](Point p){pointer(SDL_MOUSEBUTTONDOWN,p);pointer(SDL_MOUSEBUTTONUP,p);};
@@ -231,7 +283,8 @@ void Desktop::scenarioRenderTests(const std::filesystem::path&directory){
  key(SDLK_9,KMOD_NONE);check(scenarioFaction_==8,"Number shortcut did not select the ninth faction");
  render();tap({120,562});check(scene==Scene::Maps,"Downloaded-map entry is missing from town selection");
  shot("library-practice");auto state=game.toJson();nlohmann::json maps=nlohmann::json::array();
- tap({584,475});check(scenarioDifficulty_==2&&game.toJson()==state,"Scenario difficulty selector changed gameplay before starting");
+ tap({584,475});check(scenarioDifficulty_==1&&game.toJson()==state,"Practice map exposed difficulty settings it cannot use");
+ selectMap(1);render();tap({584,475});check(scenarioDifficulty_==2&&game.toJson()==state,"Scenario difficulty selector changed gameplay before starting");
  render();tap({551,475});check(scenarioDifficulty_==1,"Direct difficulty selector could not restore Normal");
  check(mapLibrary_["entries"].size()==16,"Runtime catalog omitted downloaded maps");
  for(int index=1;index<int(mapLibrary_["entries"].size());++index){
@@ -267,6 +320,29 @@ void Desktop::scenarioRenderTests(const std::filesystem::path&directory){
  auto original=mapLibrary_["entries"][selectedMap_]["scenarioFile"];mapLibrary_["entries"][selectedMap_]["scenarioFile"]="assets/demo/scenarios/missing.json";key(SDLK_RETURN,KMOD_NONE);check(scene==Scene::Scenario&&game.toJson()==state&&!toast_.empty(),"Failed map load replaced the current game");mapLibrary_["entries"][selectedMap_]["scenarioFile"]=original;shot("community-start-enabled");
  render();tap({120,562});selectMap(0);render();tap({630,560});check(scene==Scene::Scenario,"Practice map could not be selected again");render();key(SDLK_RETURN,KMOD_NONE);check(scene==Scene::Adventure&&game.town.faction==8,"Practice map could not start after browsing community maps");
  scene=Scene::Maps;selectMap(0);render();SDL_Event wheel{};wheel.type=SDL_MOUSEWHEEL;wheel.wheel.y=-1;handleEvent(wheel);check(mapPage_==1,"Map list did not scroll to next page");key(SDLK_PAGEDOWN,KMOD_NONE);check(selectedMap_==6&&mapPage_==1,"Map page shortcut did not move selection");
+ const auto& entries=mapLibrary_["entries"];
+ const auto sevenLakes=std::find_if(entries.begin(),entries.end(),[](const auto& entry){return entry["id"]=="seven-lakes-1";});
+ check(sevenLakes!=entries.end(),"Advanced options test needs Seven Lakes");
+ const int selected=int(sevenLakes-entries.begin());
+ selectMap(selected);mapsFromMenu_=true;menuView_=MenuView::NewGame;
+ const auto beforeOptions=game.toJson();
+ render();tap({472,560});check(mapsAdvanced_&&scene==Scene::Maps,"Advanced options left the scenario screen");
+ render();tap({190,190});check(scenarioFaction_==4,"Advanced faction choice failed");
+ render();tap({160,393});check(scenarioHero_==64,"Advanced hero choice failed for a generated opener");
+ render();tap({584,475});check(scenarioDifficulty_==2,"Shared difficulty did not remain accessible from advanced options");
+ shot("advanced-panel");
+ key(SDLK_ESCAPE,KMOD_NONE);
+ check(scene==Scene::Maps&&!mapsAdvanced_&&selectedMap_==selected&&scenarioFaction_==4&&scenarioHero_==64&&
+       scenarioDifficulty_==2&&game.toJson()==beforeOptions,"Returning to the scenario list discarded opening settings");
+ auto& entry=mapLibrary_["entries"][selectedMap_];const auto mapFile=entry["scenarioFile"];
+ entry["scenarioFile"]="assets/demo/scenarios/missing.json";
+ render();tap({630,560});render();
+ check(scene==Scene::Maps&&toast_.starts_with("地图载入失败：")&&game.toJson()==beforeOptions,
+       "Direct scene start hid the load failure or changed active gameplay");
+ check(screenshot(directory/"selection-map-load-error.png"),"Map load error screenshot failed");
+ entry["scenarioFile"]=mapFile;
+ tap({630,560});check(scene==Scene::Adventure&&game.hero.originalId==64&&game.town.faction==4&&
+                      game.scenarioRules["difficulty"]==2,"Advanced settings were lost when starting the scenario");
  game=Game::create();auto beforeDialog=game.toJson();visitPopup_=AdventureVisit{ObjectType::Site,"长地图事件","第一段：请阅读地图线索。\n第二段：英雄需要先完成任务。\n第三段：原图的事件文字应当能够完整翻页阅读。\n第四段：抵达地下层后，可以通过通道返回地上。\n第五段：确认关闭窗口后，再继续探索和战斗。"};scene=Scene::Visit;focus_=-1;render();check(buttons_.size()==3&&buttons_[1].enabled,"Long map events did not offer a next page");shot("long-event-first");tap({548,385});render();check(visitPage_==1,"Map event next-page button did not advance");shot("long-event-next");key(SDLK_RETURN,KMOD_NONE);check(scene==Scene::Adventure&&!visitPopup_&&game.toJson()==beforeDialog,"Enter did not acknowledge a paginated map event cleanly");
  visitPopup_=AdventureVisit{ObjectType::Artifact,artifactName(7),"获得了宝物。"};
  visitPopup_->artifact=7;scene=Scene::Visit;focus_=-1;shot("original-artifact-reward");

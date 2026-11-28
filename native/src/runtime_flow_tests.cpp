@@ -46,7 +46,8 @@ void Desktop::runtimeFlowRenderTests(const std::filesystem::path& directory){
   key(SDLK_c,KMOD_NONE);check(scene==Scene::Spells,"Runtime combat spellbook did not open");render();click(bookCell,false);
   check(scene==Scene::Battle&&pendingSpell_>=0,"Runtime spell selection failed");render();click(visiblePoint(target),false);ready();
  };
- battleMotion_.clear();game=Game::create();scene=Scene::Adventure;autoCombat_=false;
+ const bool previousSession=sessionActive_;
+ battleMotion_.clear();game=Game::create();scene=Scene::Adventure;autoCombat_=false;sessionActive_=true;
  route_.clear();destination_.reset();marching_=false;focus_=-1;mouseX_=mouseY_=-1;
  camX_=4.5f;camY_=20.5f;zoom_=1;fixedAnimationTime_=clock;
  const int initialSeen=int(std::count_if(game.tiles.begin(),game.tiles.end(),[](const auto& tile){return tile.seen;}));
@@ -105,6 +106,6 @@ void Desktop::runtimeFlowRenderTests(const std::filesystem::path& directory){
  std::ofstream(directory/"runtime-flow-audit.json")<<nlohmann::json{{"seed",1999},{"naturalAdventureProgression",true},{"initialSeenTiles",initialSeen},{"finalSeenTiles",finalSeen},{"day",game.day},{"resources",game.resources},{"artifactAttackBefore",2},{"artifactAttackAfter",game.hero.attack},{"artifactCount",game.hero.artifacts.size()},{"manaSpent",20-game.hero.mana},{"spellsCast",spellsCast},{"battleRounds",combatRounds},{"experience",game.hero.xp},{"survivingArmyCounts",{game.hero.army[0].count,game.hero.army[1].count,game.hero.army[2].count}},{"cancelledAndInvalidSpellStateUnchanged",true},{"battleSaveLoadStateUnchanged",true},{"defeatedGuardRemoved",true},{"postBattleMovementCost",75},{"reportExitCameraStable",true},{"postBattleSaveLoadStateUnchanged",true}}.dump(2)<<'\n';
  game=Game::create();game.gainXP(1000);scene=Scene::Level;shot("level-choice");check(buttons_.size()==game.hero.levelChoices.front().skills.size(),"Runtime level window exposes an extra dismissal control");
  key(SDLK_ESCAPE,KMOD_NONE);check(scene==Scene::Level&&!game.hero.levelChoices.empty(),"Runtime level choice can be skipped");render();click({200,410},false);check(game.hero.levelChoices.empty()&&scene==Scene::Adventure,"Runtime level choice did not resume adventure");
- battleMotion_.clear();game=Game::create();scene=Scene::Town;fixedAnimationTime_=0;route_.clear();destination_.reset();marching_=false;mouseX_=mouseY_=-1;
+ battleMotion_.clear();game=Game::create();scene=Scene::Town;fixedAnimationTime_=0;route_.clear();destination_.reset();marching_=false;mouseX_=mouseY_=-1;sessionActive_=previousSession;
 }
 }
