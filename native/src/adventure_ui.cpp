@@ -18,7 +18,7 @@ SDL_Rect minimapTileBounds(SDL_Rect map,int columns,int rows,Point tile){
 }
 }
 Point Desktop::canvasLogicalSize()const{
- int w=0,h=0;SDL_GetWindowSize(window_,&w,&h);auto size=logicalCanvasSize(w,h,scene==Scene::Adventure);return {size[0],size[1]};
+ int w=0,h=0;SDL_GetWindowSize(window_,&w,&h);auto size=logicalCanvasSize(w,h,scene==Scene::Adventure,tabletBattleLayout());return {size[0],size[1]};
 }
 SDL_Rect Desktop::adventureMapRect()const{
  auto size=canvasLogicalSize();
@@ -58,6 +58,7 @@ void Desktop::resetRenderTextures(bool all){
  if(canvas_.texture)SDL_DestroyTexture(canvas_.texture);canvas_={};
  if(frontFrame_.texture)SDL_DestroyTexture(frontFrame_.texture);frontFrame_={};
  clearMenuContext();
+ resetBattleTextures();
  frontComposited_=false;frontBackdropDrawn_=false;
  if(all){
   if(minimapTerrain_.texture)SDL_DestroyTexture(minimapTerrain_.texture);

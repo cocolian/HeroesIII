@@ -65,7 +65,7 @@ Desktop::Desktop(std::filesystem::path root,bool hidden,std::filesystem::path sa
  showLoading(20);
  if(!hidden)pointerInput_=std::make_unique<NativePointerInput>(window_);
 }
-Desktop::~Desktop(){try{flushAutosave();autosave_.reset();}catch(const std::exception&e){std::cerr<<"Autosave shutdown: "<<e.what()<<'\n';}restoreSystemCursor();pointerInput_.reset();audio_.reset();clearArtworkCache();clearMenuContext();if(canvas_.texture)SDL_DestroyTexture(canvas_.texture);if(frontFrame_.texture)SDL_DestroyTexture(frontFrame_.texture);if(minimapTerrain_.texture)SDL_DestroyTexture(minimapTerrain_.texture);for(auto&[k,i]:images_)if(i.texture)SDL_DestroyTexture(i.texture);for(auto&[k,i]:texts_)if(i.texture)SDL_DestroyTexture(i.texture);for(auto&[n,f]:fonts_)TTF_CloseFont(f);if(renderer_)SDL_DestroyRenderer(renderer_);if(window_)SDL_DestroyWindow(window_);TTF_Quit();IMG_Quit();SDL_Quit();}
+Desktop::~Desktop(){try{flushAutosave();autosave_.reset();}catch(const std::exception&e){std::cerr<<"Autosave shutdown: "<<e.what()<<'\n';}restoreSystemCursor();pointerInput_.reset();audio_.reset();clearArtworkCache();clearMenuContext();resetBattleTextures();if(canvas_.texture)SDL_DestroyTexture(canvas_.texture);if(frontFrame_.texture)SDL_DestroyTexture(frontFrame_.texture);if(minimapTerrain_.texture)SDL_DestroyTexture(minimapTerrain_.texture);for(auto&[k,i]:images_)if(i.texture)SDL_DestroyTexture(i.texture);for(auto&[k,i]:texts_)if(i.texture)SDL_DestroyTexture(i.texture);for(auto&[n,f]:fonts_)TTF_CloseFont(f);if(renderer_)SDL_DestroyRenderer(renderer_);if(window_)SDL_DestroyWindow(window_);TTF_Quit();IMG_Quit();SDL_Quit();}
 std::string Desktop::artworkKey(const std::string&name,bool keyed,ArtworkTint tint){
  constexpr const char* suffix[]={"","#blue","#petrified","#battle-count"};
  return name+(keyed?"#key":"#raw")+suffix[int(tint)];
@@ -480,7 +480,14 @@ void Desktop::help(){
  button({40,515,220,35},"返回游戏",[this]{scene=Scene::Adventure;settle();});return;
 #endif
  title("C++ 原生版 · 游戏指南",Scene::Menu);int ww,wh,rw,rh;SDL_GetWindowSize(window_,&ww,&wh);SDL_GetRendererOutputSize(renderer_,&rw,&rh);text("C++20 / SDL · 窗口 "+std::to_string(ww)+"×"+std::to_string(wh)+" / 像素 "+std::to_string(rw)+"×"+std::to_string(rh),40,82,15,GoldColor);text("冒险地图：点击目标规划路线，再次点击或 M 行军。双指滑动或滚轮移动地图；按住后上下拖动缩放，上移放大、下移缩小。",40,126,13,Muted,710);text("H 英雄，T 城镇，C 魔法书，B 市场，O 系统选项，F10 静音，E 结束回合，F4 / Cmd+F 全屏。",40,175,13,Muted,710);text("S 保存到 saves/native/manual.json，L 读取原生存档。战斗中同样可以存读档。",40,224,13,Muted,710);text("城镇：每日建设一次，每周补充兵源。可以远程招募进驻军，英雄入城后才能交换。",40,273,13,Muted,710);text("部队：点击来源和目标整队交换；Shift 点击目标拆分；高级巢穴允许升级已有部队。",40,322,13,Muted,710);text("战斗：点击敌军攻击，点击空地移动。D 或空格防御，W 等待，C 施法，右键取消。",40,371,13,Muted,710);text("已接入九阵营建设与招募。特殊建筑、完整兵种能力、魔法、战役、联机、攻城及动画仍未完成。",40,420,13,Muted,710);button({40,515,220,35},"继续游戏",[this]{scene=Scene::Adventure;settle();});button({306,515,220,35},"保存游戏",[this]{std::string e;say(game.save(saveDir_/"manual.json",e)?"原生存档已保存。":e);});}
-void Desktop::render(){animationTime_=fixedAnimationTime_.value_or(SDL_GetTicks64());int w=0,h=0;SDL_GetRendererOutputSize(renderer_,&w,&h);int ww=0,wh=0;SDL_GetWindowSize(window_,&ww,&wh);auto layout=displayLayout(ww,wh,w,h,scene==Scene::Adventure,insetFrontEnd());pixelScale_=layout.pixelScale;
+void Desktop::render(){animationTime_=fixedAnimationTime_.value_or(SDL_GetTicks64());int w=0,h=0;SDL_GetRendererOutputSize(renderer_,&w,&h);int ww=0,wh=0;SDL_GetWindowSize(window_,&ww,&wh);auto layout=displayLayout(ww,wh,w,h,scene==Scene::Adventure,insetFrontEnd(),tabletBattleLayout());pixelScale_=layout.pixelScale;
+ if(scene==Scene::Adventure||scene==Scene::Loading){
+  if(battleBackdrop_.texture)SDL_DestroyTexture(battleBackdrop_.texture);
+  battleBackdrop_={};inspectedBattleStack_=-1;
+ }else if(tabletBattleLayout()&&presentedScene_==Scene::Adventure){
+  battleBackdrop_=copyCanvas();
+  inspectedBattleStack_=-1;
+ }
  frontBackdropDrawn_=false;frontComposited_=false;
  int cw=layout.pixelWidth,ch=layout.pixelHeight;
  if(!canvas_.texture||canvas_.w!=cw||canvas_.h!=ch){
@@ -513,7 +520,7 @@ void Desktop::render(){animationTime_=fixedAnimationTime_.value_or(SDL_GetTicks6
  SDL_SetRenderDrawColor(renderer_,0,0,0,255);SDL_RenderClear(renderer_);
  if(frontComposited_)SDL_RenderCopy(renderer_,frontFrame_.texture,nullptr,nullptr);
  else SDL_RenderCopy(renderer_,canvas_.texture,nullptr,&full);
- SDL_RenderPresent(renderer_);if(scene!=Scene::Loading)updateAudio();}
+ SDL_RenderPresent(renderer_);presentedScene_=scene;if(scene!=Scene::Loading)updateAudio();}
 void Desktop::click(Point p,bool shift){if(scene==Scene::Adventure&&inside(adventureMapRect(),p)){if(game.result)return;if(pendingAdventure_>=0){auto error=game.castAdventure(pendingAdventure_,mapPoint(p));say(error);if(error.empty()){pendingAdventure_=-1;camX_=game.hero.pos.x+.5f;camY_=game.hero.pos.y+.5f;persist();}settle();return;}if(marching_){marching_=false;say("已停止移动；原路线保留。");return;}auto*object=adventureObjectAt(p);if(object&&object->type==ObjectType::EnemyHero&&object->owner==0&&game.heroes.contains(object->id)&&std::max(std::abs(object->pos.x-game.hero.pos.x),std::abs(object->pos.y-game.hero.pos.y))<=1){meetingHero_=object->id;say(game.meetHero(meetingHero_));persist();scene=Scene::Meeting;return;}auto goal=object?object->visitPosition(mapPoint(p)):mapPoint(p);if(goal==game.hero.pos){if(game.visiting()&&!game.guardingMonster(goal))scene=Scene::Town;else if(object){int id=object->id;say(game.visit(id));persist();settle();}else scene=Scene::Hero;return;}if(destination_&&*destination_==goal){marching_=!route_.empty();return;}auto route=game.path(goal);if(route.empty()){route_.clear();destination_.reset();say("尚未探索，或没有安全路线；请先攻击挡路的野兵。");return;}route_=std::move(route);destination_=goal;if(!settings_.showPath)marching_=true;int n=0;for(auto&s:route_)n+=s.cost;say("路线 "+std::to_string(route_.size())+" 格 / "+std::to_string(n)+" 行动力"+(game.guardingMonster(goal,true)?"；目标有野兵守卫，抵达时先进入战斗。":"")+(settings_.showPath?"；再次点击或按 M 行军。":"；正在移动。"));return;}
  if(scene==Scene::Adventure&&inside(adventureMinimapRect(),p)){panAdventureMinimap(p);return;}(void)shift;for(auto it=buttons_.rbegin();it!=buttons_.rend();++it)if(it->contains(p)){if(!it->enabled)return;auto action=it->action;focus_=-1;marching_=false;if(audio_)audio_->effect("button.wav");action();return;}}
 void Desktop::key(SDL_Keycode code,SDL_Keymod mod){
@@ -723,7 +730,7 @@ void Desktop::handleEvent(const SDL_Event&e){
  }
 }
 Point Desktop::windowPoint(Point p)const{
- int width=0,height=0;SDL_GetWindowSize(window_,&width,&height);auto layout=displayLayout(width,height,width,height,scene==Scene::Adventure,insetFrontEnd());if(layout.pointScale<=0)return {-1,-1};
+ int width=0,height=0;SDL_GetWindowSize(window_,&width,&height);auto layout=displayLayout(width,height,width,height,scene==Scene::Adventure,insetFrontEnd(),tabletBattleLayout());if(layout.pointScale<=0)return {-1,-1};
  return {int(std::floor((p.x-layout.pointX)/layout.pointScale+1e-7)),int(std::floor((p.y-layout.pointY)/layout.pointScale+1e-7))};
 }
 void Desktop::handleNativeEvent(SDL_Event event,bool precisePointer,SDL_Keymod modifiers){

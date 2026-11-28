@@ -2,9 +2,28 @@
 #include "h3/battle_layout.hpp"
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 
 namespace h3 {
-namespace {constexpr SDL_Color GoldColor{236,213,130,255};}
+namespace {
+constexpr SDL_Color GoldColor{236,213,130,255},Bronze{160,120,73,255},Panel{45,34,27,255};
+constexpr Point FieldOffset{82,88};
+}
+bool Desktop::tabletBattleLayout()const{return tabletFrontEnd_&&scene==Scene::Battle;}
+SDL_Rect Desktop::battleFieldRect()const{
+ if(!tabletBattleLayout())return {0,0,800,556};
+ const auto canvas=canvasLogicalSize();
+ return {(canvas.x-TabletBattleWidth)/2+FieldOffset.x,(canvas.y-TabletBattleHeight)/2+FieldOffset.y,800,556};
+}
+Point Desktop::battleFieldPoint(Point point)const{
+ const auto field=battleFieldRect();
+ return {point.x-field.x,point.y-field.y};
+}
+void Desktop::resetBattleTextures(){
+ if(battleCanvas_.texture)SDL_DestroyTexture(battleCanvas_.texture);
+ if(battleBackdrop_.texture)SDL_DestroyTexture(battleBackdrop_.texture);
+ battleCanvas_=battleBackdrop_={};
+}
 SDL_Rect Desktop::battleCountBounds(const CombatStack& stack,Point center){
  return {center.x+(stack.team?-52:22),center.y+2,30,17};
 }
@@ -42,7 +61,63 @@ void Desktop::battleAction(const std::function<std::string()>& action){
 }
 void Desktop::battle(){
  const Battle*view=scene==Scene::Report?battleMotion_.retainedView():battleMotion_.view();if(!view&&game.battle)view=&*game.battle;if(!view){settle();return;}
- const auto&b=*view;
+ if(!tabletBattleLayout()){drawBattleField(*view,false);return;}
+
+ // Keep the existing battlefield coordinate space for sprites, animation and
+ // hit masks. The larger canvas only determines where that field is placed.
+ const auto field=battleFieldRect();
+ const SDL_Rect panelBounds{field.x-FieldOffset.x,field.y-FieldOffset.y,TabletBattleWidth,TabletBattleHeight};
+ const auto size=canvasLogicalSize();
+ const SDL_Rect backdrop{0,0,size.x,size.y};
+ if(battleBackdrop_.texture){
+  SDL_RenderCopy(renderer_,battleBackdrop_.texture,nullptr,&backdrop);
+  box(backdrop,{10,8,6,116});
+ }else box(backdrop,{27,22,20,255});
+ box(panelBounds,Panel);
+ outline(panelBounds,Bronze);
+ outline({panelBounds.x+2,panelBounds.y+2,panelBounds.w-4,panelBounds.h-4},{95,69,45,255});
+
+ const int w=int(std::lround(800*pixelScale_)),h=int(std::lround(600*pixelScale_));
+ if(!battleCanvas_.texture||battleCanvas_.w!=w||battleCanvas_.h!=h){
+  if(battleCanvas_.texture)SDL_DestroyTexture(battleCanvas_.texture);
+  battleCanvas_={SDL_CreateTexture(renderer_,SDL_PIXELFORMAT_RGBA8888,SDL_TEXTUREACCESS_TARGET,w,h),w,h};
+ }
+ auto* target=SDL_GetRenderTarget(renderer_);
+ if(!battleCanvas_.texture||SDL_SetRenderTarget(renderer_,battleCanvas_.texture)!=0)throw std::runtime_error(SDL_GetError());
+ SDL_RenderSetViewport(renderer_,nullptr);
+ SDL_RenderSetClipRect(renderer_,nullptr);
+ SDL_RenderSetScale(renderer_,float(pixelScale_),float(pixelScale_));
+ SDL_SetRenderDrawColor(renderer_,10,8,6,255);SDL_RenderClear(renderer_);
+ const Point pointer{mouseX_,mouseY_};
+ mouseX_-=field.x;mouseY_-=field.y;
+ const size_t first=buttons_.size();
+ drawBattleField(*view,true);
+ mouseX_=pointer.x;mouseY_=pointer.y;
+ SDL_SetRenderTarget(renderer_,target);
+ SDL_RenderSetViewport(renderer_,nullptr);
+ SDL_RenderSetClipRect(renderer_,nullptr);
+ SDL_RenderSetScale(renderer_,float(pixelScale_),float(pixelScale_));
+ const SDL_Rect area{field.x,field.y,800,600};
+ SDL_RenderCopy(renderer_,battleCanvas_.texture,nullptr,&area);
+ outline({area.x-1,area.y-1,area.w+2,area.h+2},Bronze);
+ const Point offset{field.x,field.y};
+ for(size_t i=first;i<buttons_.size();++i){
+  auto& control=buttons_[i];
+  control.rect.x+=offset.x;control.rect.y+=offset.y;
+  if(control.hit)control.hit=[offset,contains=std::move(control.hit)](Point p){
+   return contains({p.x-offset.x,p.y-offset.y});
+  };
+ }
+
+ battleTurnOrder(*view,{field.x,panelBounds.y+5,800,78});
+ battleInspector(*view,battleTargetAt(battleFieldPoint(pointer),true),{panelBounds.x+4,panelBounds.y+5,73,620});
+ const SDL_Rect rail{field.x+808,field.y,62,556};
+ box(rail,{35,28,23,255});outline(rail,{95,69,45,255});
+ button({rail.x+6,rail.y+8,50,40},settings_.battleGrid?"网格 开":"网格 关",[this]{
+  settings_.battleGrid=!settings_.battleGrid;applyOptions();
+ },true,false,"切换战场六边格显示（F6）");
+}
+void Desktop::drawBattleField(const Battle& b,bool tablet){
  const bool busy=battleMotion_.active();
  redrawnBattleDrawn_=false;
  if(!siegeArtwork(b)&&!redrawnBattle(b)){
@@ -104,7 +179,9 @@ void Desktop::battle(){
   if(target!=b.units.end()&&Units[target->unit].size==2)point.x+=target->team?22:-22;
   frame(def.animation,0,effect.frame,{point.x-def.width/2,point.y-def.height,def.width,def.height});
  }
- SDL_RenderSetClipRect(renderer_,nullptr);originalImage("cbar.pcx",{0,556,800,44});
+ SDL_RenderSetClipRect(renderer_,nullptr);
+ if(tablet){box({0,556,800,44},Panel);outline({0,556,800,44},Bronze);}
+ else originalImage("cbar.pcx",{0,556,800,44});
  std::string message=battleMotion_.damageMessage().empty()?(b.log.empty()?"":b.log.back()):battleMotion_.damageMessage();
  if(pendingSpell_>=0)message=(pendingSpell_==Sacrifice?(sacrificeTarget_<0?"选择复生目标：":"选择牺牲部队："):"选择目标：")+Spells[pendingSpell_].name;
  else if(toastUntil_>SDL_GetTicks64()&&!toast_.empty())message=toast_;
@@ -115,22 +192,37 @@ void Desktop::battle(){
  }
  bool own=active&&active->team==0&&!autoCombat_;
  bool showCreatureCast=own&&b.tacticsTeam<0&&!b.noMagic&&game.creatureCastingSpell(*active)>=0;
- text(message,216,569,10,GoldColor,showCreatureCast?295:394);
+ if(tablet){
+  const SDL_Rect status{209,561,showCreatureCast?304:431,36};
+  box(status,{34,27,22,255});outline(status,{100,75,48,255});
+  SDL_RenderSetClipRect(renderer_,&status);
+  text(message,status.x+8,status.y+6,11,GoldColor,status.w-16);
+  SDL_RenderSetClipRect(renderer_,nullptr);
+ }else text(message,216,569,10,GoldColor,showCreatureCast?295:394);
  if(b.tacticsTeam>=0){
   originalButton({599,561,198,36},"icm012.def",0,[this]{battleAction([this]{return game.act("end-tactics");});},own,2,"完成战术布阵，开始第一轮战斗（Enter）");
   originalButton({3,561,198,36},"icm011.def",0,[this]{battleAction([this]{return game.act("next-tactics");});},own,2,"选择下一支可以布阵的己方部队");
   box({9,566,186,26},{70,48,24,255});centerText("下一支部队",{9,566,186,26},16,GoldColor);box({605,566,186,26},{70,48,24,255});centerText("开始战斗",{605,566,186,26},16,GoldColor);
   return;
  }
- originalButton({3,561,48,36},"icm003.def",0,[this]{openOptions();});
- originalButton({54,561,48,36},"icm001.def",0,[this]{battleExitSurrender_=true;scene=Scene::BattleExit;},own&&game.canLeaveBattle(true),2);
- originalButton({105,561,48,36},"icm002.def",0,[this]{battleExitSurrender_=false;scene=Scene::BattleExit;},own&&game.canLeaveBattle(false),2);
- originalButton({156,561,48,36},"icm004.def",0,[this]{autoCombat_=!autoCombat_;pendingSpell_=sacrificeTarget_=-1;nextAI_=0;});
- if(autoCombat_)frame("icm004.def",0,1,{156,561,48,36});
+ auto command=[&](int x,const char* image,const char* label,std::function<void()> action,bool enabled=true,int disabled=-1){
+  const SDL_Rect r{x,561,48,36};
+  if(tablet){
+   box(r,enabled?SDL_Color{77,56,38,255}:SDL_Color{39,32,27,255});
+   outline(r,enabled?Bronze:SDL_Color{101,78,55,255});
+   centerText(label,r,12,enabled?GoldColor:SDL_Color{170,143,111,255});
+   button(r,"",std::move(action),enabled,true,originalButtonHint(image,0));
+  }else originalButton(r,image,0,std::move(action),enabled,disabled);
+ };
+ command(3,"icm003.def","设置",[this]{openOptions();});
+ command(54,"icm001.def","投降",[this]{battleExitSurrender_=true;scene=Scene::BattleExit;},own&&game.canLeaveBattle(true),2);
+ command(105,"icm002.def","撤退",[this]{battleExitSurrender_=false;scene=Scene::BattleExit;},own&&game.canLeaveBattle(false),2);
+ command(156,"icm004.def",autoCombat_?"停止":"自动",[this]{autoCombat_=!autoCombat_;pendingSpell_=sacrificeTarget_=-1;nextAI_=0;});
+ if(!tablet&&autoCombat_)frame("icm004.def",0,1,{156,561,48,36});
  if(showCreatureCast){button({520,561,119,36},pendingCreature_?"取消生物施法":"生物施法",[this]{pendingCreature_=!pendingCreature_;pendingSpell_=-1;},true,false,"生物能力使用自身次数，消耗本支部队行动；不消耗英雄魔法值。");}
- originalButton({645,561,48,36},"icm005.def",0,[this]{openSpellbook();},own&&b.tacticsTeam<0&&!b.noMagic&&game.hero.spellbook,2);
- originalButton({696,561,48,36},"icm006.def",0,[this]{battleAction([this]{return game.act("wait");});},own&&b.tacticsTeam<0&&!active->waited&&!b.waitPhase&&!b.moralePhase,2);
- originalButton({747,561,48,36},"icm007.def",0,[this]{battleAction([this]{return game.act(game.battle->tacticsTeam>=0?"end-tactics":"defend");});},own,2);
+ command(645,"icm005.def","魔法",[this]{openSpellbook();},own&&b.tacticsTeam<0&&!b.noMagic&&game.hero.spellbook,2);
+ command(696,"icm006.def","等待",[this]{battleAction([this]{return game.act("wait");});},own&&b.tacticsTeam<0&&!active->waited&&!b.waitPhase&&!b.moralePhase,2);
+ command(747,"icm007.def","防御",[this]{battleAction([this]{return game.act(game.battle->tacticsTeam>=0?"end-tactics":"defend");});},own,2);
 }
 void Desktop::battleRenderTests(const std::filesystem::path&directory){
  auto check=[](bool ok,const char*message){if(!ok)throw std::runtime_error(message);};

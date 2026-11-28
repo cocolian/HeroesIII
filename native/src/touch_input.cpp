@@ -129,7 +129,7 @@ void Desktop::touchEvent(const SDL_TouchFingerEvent& e){
     pendingSpell_<0&&!pendingCreature_){
   const auto* actor=game.current();
   if(actor&&actor->team==0&&actor->unit!=CatapultUnit){
-   const auto* target=battleTargetAt(p,true);
+   const auto* target=battleTargetAt(battleFieldPoint(p),true);
    if(target&&target->team==1)
     battleTouch_=BattleTouch{actor->id,target->id,game.battle->round,p};
   }
@@ -166,7 +166,7 @@ void Desktop::touchEvent(const SDL_TouchFingerEvent& e){
 void Desktop::touchRenderTests(const std::filesystem::path& directory){
  auto check=[](bool ok,const char*message){if(!ok)throw std::runtime_error(message);};
  int oldW=0,oldH=0;SDL_GetWindowSize(window_,&oldW,&oldH);SDL_SetWindowSize(window_,1133,744);
- auto raw=[&](Point p){auto layout=displayLayout(1133,744,1133,744,scene==Scene::Adventure,insetFrontEnd());return Point{int(std::lround(layout.pointX+(p.x+.5)*layout.pointScale)),int(std::lround(layout.pointY+(p.y+.5)*layout.pointScale))};};
+ auto raw=[&](Point p){auto layout=displayLayout(1133,744,1133,744,scene==Scene::Adventure,insetFrontEnd(),tabletBattleLayout());return Point{int(std::lround(layout.pointX+(p.x+.5)*layout.pointScale)),int(std::lround(layout.pointY+(p.y+.5)*layout.pointScale))};};
  Uint32 time=100;auto finger=[&](Uint32 type,SDL_FingerID id,Point p,int delay=50){SDL_Event e{};e.type=type;e.tfinger.type=type;e.tfinger.fingerId=id;e.tfinger.timestamp=time+=delay;e.tfinger.x=float(p.x)/1133;e.tfinger.y=float(p.y)/744;handleNativeEvent(e);};
  auto tap=[&](Point p,int duration=50){auto r=raw(p);finger(SDL_FINGERDOWN,1,r);finger(SDL_FINGERUP,1,r,duration);};
  const bool tablet=tabletFrontEnd_;tabletFrontEnd_=true;
@@ -351,9 +351,55 @@ void Desktop::touchRenderTests(const std::filesystem::path& directory){
  battleMotion_.clear();
  render();
 
+ tabletFrontEnd_=true;
+ inspectedBattleStack_=-1;
+ hp=prepareAttack(Archer,{11,5});
+ const auto field=battleFieldRect();
+ check(tabletBattleLayout()&&field.x>0&&field.y>0&&field.w==800&&field.h==556,
+       "Tablet combat field was not inset from its HUD");
+ const auto onField=[&](Point point){return Point{field.x+point.x,field.y+point.y};};
+ const auto targetPlate=onField(enemyPlate({11,5}));
+ const auto mappedTarget=battleFieldPoint(windowPoint(raw(targetPlate)));
+ const auto localTarget=enemyPlate({11,5});
+ check(std::abs(mappedTarget.x-localTarget.x)<=1&&std::abs(mappedTarget.y-localTarget.y)<=1,
+       "The field offset changed touch coordinate mapping");
+ const auto tabletBattleBefore=game.toJson();
+ const auto inspectHint="查看"+Units[Skeleton].name;
+ const auto enemyOrderCard=controlCenter(inspectHint.c_str());
+ check(enemyOrderCard.y<field.y,"The turn order card overlaps the battlefield");
+ tap(enemyOrderCard);
+ check(inspectedBattleStack_==100&&!battleMotion_.active()&&game.toJson()==tabletBattleBefore,
+       "Inspecting the enemy from the turn order changed combat state");
+ render();
+ check(screenshot(directory/"touch-ipad-battle-hud.png"),"Tablet battle HUD screenshot failed");
+ tap(targetPlate);
+ check(game.battle->units[1].hp<hp&&battleMotion_.active(),
+       "Tapping the enemy count inside the inset field did not attack");
+
+ hp=prepareAttack(Archer,{11,5});
+ game.hero.spellbook=true;
+ game.hero.spells.fill(false);
+ game.hero.spells[MagicArrow]=true;
+ spellFilter_=spellPage_=0;
+ const auto manaBefore=game.hero.mana;
+ const auto arrowCost=game.spellCost(MagicArrow);
+ render();
+ const auto bookButton=controlCenter("打开战斗魔法书");
+ check(bookButton.y>=field.y+field.h,"The spellbook button overlaps the battlefield");
+ tap(bookButton);
+ check(scene==Scene::Spells,"The new position of the spellbook button does not open the book");
+ render();tap({200,135});
+ check(scene==Scene::Battle&&pendingSpell_==MagicArrow,"Selecting a spell did not return to the tablet battle");
+ render();tap(onField(battleHexCenter({11,5})));
+ check(game.battle->units[1].hp<hp&&game.hero.mana==manaBefore-arrowCost&&pendingSpell_<0,
+       "The tablet battlefield did not cast on the displayed enemy hex");
+ battleMotion_.clear();inspectedBattleStack_=-1;
+ tabletFrontEnd_=tablet;
+ render();
+
  finger(SDL_FINGERDOWN,1,raw({400,300}));SDL_Event lost{};lost.type=SDL_WINDOWEVENT;lost.window.event=SDL_WINDOWEVENT_FOCUS_LOST;handleEvent(lost);finger(SDL_FINGERUP,1,raw({400,300}));check(!mouseLeftDown_&&touchPoints_.empty(),"Focus loss retained touch capture");
  marching_=true;SDL_Event background{};background.type=SDL_APP_WILLENTERBACKGROUND;handleEvent(background);check(background_&&!marching_&&touchPoints_.empty(),"Background did not pause interaction");background.type=SDL_APP_DIDENTERFOREGROUND;handleEvent(background);check(!background_,"Foreground did not resume frames");
- std::ofstream(directory/"touch-layout-audit.json")<<nlohmann::json{{"target","iPad mini 7"},{"windowPoints",{1133,744}},{"nativeDeviceTested",false},{"hostSyntheticTouch",true},{"newGameAndChest",true},{"finalReleaseMapPan",true},{"minimapRelease",true},{"pinchDoesNotClick",true},{"pinchKeepsMidpoint",true},{"pinchExcludesHUD",true},{"mapObjectLongPress",true},{"unseenObjectNotRevealed",true},{"townBuildingLongPress",true},{"battleStackLongPress",true},{"mapListSwipeDoesNotSelect",true},{"longPressSplit",true},{"longPressCancelSpell",true},{"countTapAttacks",true},{"rangedTapWithDriftAttacks",true},{"dragAwayDoesNotAttack",true},{"unreachableTapReportsRestriction",true},{"creatureCastDoesNotCoverEnemies",true},{"castModeResetsAfterAction",true},{"focusLossRelease",true},{"backgroundForeground",true}}.dump(2)<<'\n';
+ std::ofstream(directory/"touch-layout-audit.json")<<nlohmann::json{{"target","iPad mini 7"},{"windowPoints",{1133,744}},{"nativeDeviceTested",false},{"hostSyntheticTouch",true},{"newGameAndChest",true},{"finalReleaseMapPan",true},{"minimapRelease",true},{"pinchDoesNotClick",true},{"pinchKeepsMidpoint",true},{"pinchExcludesHUD",true},{"mapObjectLongPress",true},{"unseenObjectNotRevealed",true},{"townBuildingLongPress",true},{"battleStackLongPress",true},{"mapListSwipeDoesNotSelect",true},{"longPressSplit",true},{"longPressCancelSpell",true},{"countTapAttacks",true},{"rangedTapWithDriftAttacks",true},{"dragAwayDoesNotAttack",true},{"unreachableTapReportsRestriction",true},{"creatureCastDoesNotCoverEnemies",true},{"castModeResetsAfterAction",true},{"tabletOrderInspection",true},{"tabletBattleCountHit",true},{"tabletBookAndSpellTarget",true},{"focusLossRelease",true},{"backgroundForeground",true}}.dump(2)<<'\n';
  cancelPointer();game=Game::create();scene=Scene::Town;fixedAnimationTime_=0;zoom_=1;sourceSlot_=-1;pendingSpell_=-1;SDL_SetWindowSize(window_,oldW,oldH);
 }
 }

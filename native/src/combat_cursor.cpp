@@ -7,8 +7,9 @@
 
 namespace h3 {
 std::optional<Desktop::CursorVisual> Desktop::combatCursor(){
- if(scene!=Scene::Battle||background_||touchPrimary_||touchPinching_||mouseX_<0||mouseY_<0||mouseX_>=800||mouseY_>=556)return {};
- Point point{mouseX_,mouseY_};
+ if(scene!=Scene::Battle||background_||touchPrimary_||touchPinching_)return {};
+ const auto point=battleFieldPoint({mouseX_,mouseY_});
+ if(point.x<0||point.y<0||point.x>=800||point.y>=556)return {};
  // Hexes and creature bodies are also registered as buttons. The command
  // controls live below y=556, outside this field; do not suppress their targets.
  if(battleMotion_.active()||autoCombat_||(game.current()&&game.current()->team!=0))return CursorVisual{"cradvntr.def",1,{0,0}};

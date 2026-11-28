@@ -75,8 +75,8 @@ std::string Desktop::contextHintAt(Point p){
    if(!stack.empty())return creature(stack.unit,stack.count);
   }
  }
- if(scene==Scene::Battle&&p.y<556){
-  if(const auto* target=battleTargetAt(p,true)){
+ if(scene==Scene::Battle){
+  if(const auto* target=battleTargetAt(battleFieldPoint(p),true)){
    auto stats=creature(target->unit,target->count);
    if(Units[target->unit].shots>0)stats+="\n剩余弹药 "+std::to_string(target->shots);
    return stats;

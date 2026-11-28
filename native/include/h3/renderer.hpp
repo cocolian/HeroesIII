@@ -44,6 +44,7 @@ private:
  bool frontBackdropDrawn_=false;
  bool frontComposited_=false;
  bool insetFrontEnd()const;
+ Scene presentedScene_=Scene::Menu;
  Image minimapTerrain_;
  std::vector<Uint32> minimapPixels_;
  Point heroDirection_{1,0};
@@ -63,6 +64,7 @@ private:
  Scene quitReturn_=Scene::Menu;
  MenuView quitReturnMenu_=MenuView::Main;
  Image menuContext_;
+ Image copyCanvas();
  void rememberMenuContext();void clearMenuContext();bool drawMenuContext();
  struct SaveEntry {
   std::filesystem::path path;
@@ -143,6 +145,15 @@ private:
  struct CombatVisual {std::string animation;int group=2,index=0;SDL_Rect canvas{};bool flip=false;};
  std::optional<CombatVisual> combatVisual(const CombatStack&,int group=2,bool last=false)const;
  bool combatBodyContains(const CombatStack&,Point);const CombatStack* battleTargetAt(Point,bool includeCount=false);static SDL_Rect battleCountBounds(const CombatStack&,Point center);void battleCellAction(Point);void battleTargetRenderTests(const std::filesystem::path&);
+ bool tabletBattleLayout()const;
+ SDL_Rect battleFieldRect()const;
+ Point battleFieldPoint(Point)const;
+ Image battleCanvas_,battleBackdrop_;
+ int inspectedBattleStack_=-1;
+ void resetBattleTextures();
+ void drawBattleField(const Battle&,bool tablet);
+ void battleTurnOrder(const Battle&,SDL_Rect);
+ void battleInspector(const Battle&,const CombatStack*,SDL_Rect);
  void openMarket(int objectId=0);void market();void marketAmount(int mouseX);SDL_Rect marketTrack()const;void originalButton(SDL_Rect,const std::string&,int normal,std::function<void()>,bool enabled=true,int disabled=-1,const std::string& hint={});void marketIcon(int resource,SDL_Rect);
  void handleEvent(const SDL_Event&);
  void handleNativeEvent(SDL_Event,bool precisePointer=false,SDL_Keymod=KMOD_NONE);Point windowPoint(Point)const;void movePointer(Point);

@@ -46,18 +46,22 @@ void Desktop::clearMenuContext(){
 }
 void Desktop::rememberMenuContext(){
  clearMenuContext();
- if(scene==Scene::Menu||!canvas_.texture)return;
+ if(scene!=Scene::Menu)menuContext_=copyCanvas();
+}
+Image Desktop::copyCanvas(){
+ if(!canvas_.texture)return {};
  auto* previous=SDL_GetRenderTarget(renderer_);
  auto* snapshot=SDL_CreateTexture(renderer_,SDL_PIXELFORMAT_RGBA8888,SDL_TEXTUREACCESS_TARGET,canvas_.w,canvas_.h);
- if(!snapshot)return;
- if(SDL_SetRenderTarget(renderer_,snapshot)!=0){SDL_DestroyTexture(snapshot);return;}
+ if(!snapshot)return {};
+ if(SDL_SetRenderTarget(renderer_,snapshot)!=0){SDL_DestroyTexture(snapshot);return {};}
  SDL_RenderSetViewport(renderer_,nullptr);
  SDL_RenderSetClipRect(renderer_,nullptr);
  SDL_RenderSetScale(renderer_,1,1);
  const bool copied=SDL_RenderCopy(renderer_,canvas_.texture,nullptr,nullptr)==0;
  SDL_SetRenderTarget(renderer_,previous);
- if(copied)menuContext_={snapshot,canvas_.w,canvas_.h};
- else SDL_DestroyTexture(snapshot);
+ if(copied)return {snapshot,canvas_.w,canvas_.h};
+ SDL_DestroyTexture(snapshot);
+ return {};
 }
 bool Desktop::drawMenuContext(){
  if(!menuContext_.texture)return false;
