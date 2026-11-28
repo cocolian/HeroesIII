@@ -28,3 +28,6 @@ __pycache__/
 xcuserdata/
 *.xcuserstate
 *.log
+
+# Purchased GOG installers and extracted game data stay local.
+/gog/
