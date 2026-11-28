@@ -444,23 +444,59 @@ void Desktop::menuSave(){
  saveControl({445,215,151,38},saveOverwrite_?"确认覆盖":"保存",SaveIcon::Disk,[this]{saveNamed();},safeSaveName(saveName_),{},UiMaterial::Brass);
 }
 void Desktop::menu(){
+ const auto emblem=[this](SDL_Rect bounds,const char* label,const char* illustration,SaveIcon fallback,std::function<void()> action,const std::string& hint={}){
+  auto& painted=image(std::string("assets/demo/ui/folio-menu/")+illustration+".png",false);
+  if(!painted.texture){
+   saveControl(bounds,label,fallback,std::move(action),true,hint);
+   return;
+  }
+
+  const int index=int(buttons_.size());
+  buttons_.push_back({bounds,std::move(action),true,{},hint.empty()?label:hint});
+  const bool highlighted=buttons_.back().contains({mouseX_,mouseY_})||focus_==index;
+  const bool pressed=highlighted&&mouseLeftDown_&&pressedScene_==scene&&pressedButton_==index;
+  const int offset=pressed?2:0;
+  const double scale=std::min(72./painted.w,double(bounds.h)/painted.h);
+  const int width=std::max(1,int(std::lround(painted.w*scale)));
+  const int height=std::max(1,int(std::lround(painted.h*scale)));
+  const SDL_Rect artBounds{bounds.x+(72-width)/2,bounds.y+(bounds.h-height)/2+offset,width,height};
+  SDL_SetTextureScaleMode(painted.texture,SDL_ScaleModeLinear);
+  const Uint8 tint=pressed?211:highlighted?255:242;
+  SDL_SetTextureColorMod(painted.texture,tint,tint,tint);
+  SDL_RenderCopy(renderer_,painted.texture,nullptr,&artBounds);
+  SDL_SetTextureColorMod(painted.texture,255,255,255);
+
+  constexpr int labelSize=20;
+  const int x=bounds.x+82;
+  const int y=bounds.y+(bounds.h-int(std::lround(TTF_FontHeight(font(labelSize))/pixelScale_)))/2+offset;
+  text(label,x+1,y+2,labelSize,{11,12,13,255});
+  text(label,x-1,y+1,labelSize,{11,12,13,255});
+  text(label,x,y,labelSize,highlighted?SDL_Color{255,240,200,255}:SaveGold);
+
+  const SDL_Color edge=highlighted?SDL_Color{229,185,107,255}:SDL_Color{170,134,78,205};
+  const int ruleY=bounds.y+bounds.h/2+16+offset;
+  const int ruleWidth=bounds.w-92;
+  box({x+4,ruleY,ruleWidth-4,1},edge);
+  box({x,ruleY-1,3,3},edge);
+ };
  const bool modal=menuView_==MenuView::Load||menuView_==MenuView::Save||menuView_==MenuView::ConfirmQuit;
  if(!modal||!drawMenuContext())frontEndBackdrop("gamselbk");
  if(menuView_==MenuView::Save){menuSave();return;}
  if(menuView_==MenuView::LoadMode||menuView_==MenuView::NewGame){
   const bool load=menuView_==MenuView::LoadMode;
-  uiFrame({516,156,254,280},UiMaterial::Leather);
-  uiSurface({525,165,236,66},UiMaterial::Garnet);
-  centerText(load?"读取进度":"新游戏",{530,169,226,48},25,SaveGold);
-  box({531,229,224,1},PanelEdge);
-  saveControl({536,256,214,56},load?"单人存档":"单人场景",load?SaveIcon::Folder:SaveIcon::Map,[this,load]{
+  const char* title=load?"读取进度":"新游戏";
+  centerText(title,{542,172,210,47},28,{13,16,17,255});
+  centerText(title,{541,170,210,47},28,SaveGold);
+  box({579,220,132,1},{162,124,74,212});
+  box({643,218,4,5},SaveGold);
+  emblem({536,256,214,56},load?"单人存档":"单人场景",load?"load":"single",load?SaveIcon::Folder:SaveIcon::Map,[this,load]{
    if(load)openSaveList(true);
    else{
     mapsFromMenu_=true;mapsAdvanced_=false;scene=Scene::Maps;
     mapPage_=selectedMap_/6;focus_=-1;
    }
-  },true,{},UiMaterial::Brass);
-  saveControl({536,348,214,50},"返回主菜单",SaveIcon::Back,[this,load]{
+  });
+  emblem({536,348,214,50},"返回主菜单","back",SaveIcon::Back,[this,load]{
    if(load)closeMenuLoad();else{menuView_=MenuView::Main;focus_=-1;}
   });
   return;
@@ -489,11 +525,11 @@ void Desktop::menu(){
   originalButton({610,452,64,32},"iokay.def",0,[this]{menuView_=MenuView::Main;focus_=-1;});return;
  }
  if(tabletFrontEnd_){
-  saveControl({560,58,188,62},"新游戏",SaveIcon::Map,[this]{openNewGame();},true,"选择单人场景（N）",UiMaterial::Brass);
-  saveControl({560,158,188,62},"读取进度",SaveIcon::Folder,[this]{openMenuLoad();},true,"读取本地存档（L）",UiMaterial::Garnet);
-  saveControl({560,258,188,62},"最高得分",SaveIcon::Trophy,[this]{menuView_=MenuView::Scores;focus_=-1;},true,"查看练习地图成绩（H）",UiMaterial::Garnet);
-  saveControl({560,358,188,62},"制作组",SaveIcon::Info,[this]{menuView_=MenuView::Credits;focus_=-1;},true,"查看游戏制作信息（C）",UiMaterial::Garnet);
-  saveControl({560,458,188,62},"退出游戏",SaveIcon::Exit,[this]{requestQuit();},true,"关闭游戏（Q）",UiMaterial::Leather);
+  emblem({560,58,188,62},"新游戏","new",SaveIcon::Map,[this]{openNewGame();},"选择单人场景（N）");
+  emblem({560,158,188,62},"读取进度","load",SaveIcon::Folder,[this]{openMenuLoad();},"读取本地存档（L）");
+  emblem({560,258,188,62},"最高得分","scores",SaveIcon::Trophy,[this]{menuView_=MenuView::Scores;focus_=-1;},"查看练习地图成绩（H）");
+  emblem({560,358,188,62},"制作组","credits",SaveIcon::Info,[this]{menuView_=MenuView::Credits;focus_=-1;},"查看游戏制作信息（C）");
+  emblem({560,458,188,62},"退出游戏","exit",SaveIcon::Exit,[this]{requestQuit();},"关闭游戏（Q）");
   return;
  }
  menuButton(Items[0].rect,Items[0].asset,[this]{openNewGame();});
@@ -601,7 +637,7 @@ void Desktop::menuRenderTests(const std::filesystem::path&directory){
  key(SDLK_ESCAPE,KMOD_NONE);check(menuView_==MenuView::Main,"iPad mode chooser could not return to the main menu");
  render();click({640,191},false);
  check(menuView_==MenuView::LoadMode,"iPad main-menu load skipped the mode chooser");
- render();click({630,280},false);
+ shot("menu-ipad-load-mode");click({630,280},false);
  check(menuView_==MenuView::Load,"iPad single-player load did not show the local saves");
  key(SDLK_ESCAPE,KMOD_NONE);
  check(menuView_==MenuView::LoadMode,"iPad load selector did not return to the mode chooser");
